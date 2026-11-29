@@ -29,6 +29,10 @@ h1, h2, h3, .logo { font-family: var(--font-display); }
 .btn.ink { color: var(--toast-ink); }
 .btn.ink:hover:not([disabled]) { background: color-mix(in srgb, var(--ink) 85%, var(--paper)); }
 .input, .select, .textarea, .note { background-color: var(--field); }
+/* The open list of a dropdown is drawn by the system: give it the look's solid page colour and ink,
+   or dark looks get light text on the system's white list. */
+select option, .scope .select option { background-color: var(--paper); color: var(--ink); }
+select option:disabled, select option[value=""] { color: var(--mute); }
 .seg button:first-child { border-radius: var(--r-btn) 0 0 var(--r-btn); } .seg button:last-child { border-radius: 0 var(--r-btn) var(--r-btn) 0; }
 .seg button:only-child { border-radius: var(--r-btn); }
 .seg button[aria-pressed='true'], .tagf[aria-pressed='true'] { color: var(--toast-ink); }

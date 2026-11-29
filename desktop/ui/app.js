@@ -413,8 +413,8 @@ async function onAction(act, key, el) {
     if (state.open && ws) { loadTree(ws); loadStatus(ws); }
     return;
   }
-  if (act === "switch") return ws ? confirmDisconnect(ws, p) : connectDialog(g, p);
-  if (act === "connect") return connectDialog(g, p);
+  if (act === "switch") return ws ? confirmDisconnect(ws, p) : syncWizard(g, p);
+  if (act === "connect") return syncWizard(g, p);
   if (act === "work") return openWork(ws.id);
   if (act === "move") return moveFolderDialog(ws, p);
   if (act === "disconnect") return confirmDisconnect(ws, p);
@@ -452,6 +452,8 @@ async function loadStatus(ws) {
 function dialog(html, onSubmit) {
   const dlg = $("#dlg"); const body = $("#dlg-body");
   body.innerHTML = html;
+  // The sync wizard (wizard.js) listens for changes and typing too; other dialogs do not.
+  body.onchange = null; body.oninput = null;
   body.onsubmit = async (e) => {
     const btn = e.submitter;
     if (!btn || btn.value === "cancel") return;
@@ -459,47 +461,6 @@ function dialog(html, onSubmit) {
     await onSubmit(btn.value, body, dlg);
   };
   dlg.showModal();
-}
-
-async function connectDialog(g, p) {
-  const base = (await invoke("default_root")) || "";
-  const sep = base.includes("\\") ? "\\" : "/";
-  const folder = base ? `${base}${sep}${p.project.org.name}${sep}${p.project.name}` : "";
-  dialog(`<h2>Sync ${esc(p.project.name)} to this computer</h2>
-    <p class="note">Choose a folder. If it already has files from this project, they are kept and matched; nothing in it is deleted or replaced.</p>
-    <div class="pathrow"><input id="cfolder" value="${esc(folder)}" aria-label="Folder"><button class="btn" value="pick">Choose…</button></div>
-    <div id="cprev"></div>
-    <div class="dlg-acts"><button class="btn" value="cancel">Cancel</button><button class="btn" value="preview">Check the folder</button><button class="btn pri" value="connect">Sync this folder</button></div>`,
-    async (what, body, dlg) => {
-      const input = $("#cfolder", body);
-      if (what === "pick") { const f = await invoke("pick_folder", { start: input.value || null }); if (f) input.value = f; return; }
-      const payload = { account_id: g.account.id, project_id: p.project.id, folder: input.value.trim(), dry_run: what === "preview" };
-      if (!payload.folder) { $("#cprev", body).innerHTML = `<p class="err">Choose a folder first.</p>`; return; }
-      if (what === "connect") {
-        // The download can take a while for a big project: the dock shows it, the app stays usable.
-        dlg.close();
-        try { await api("/connect", { method: "POST", body: JSON.stringify(payload) }); toast(`${p.project.name} is synced to ${payload.folder}.`); }
-        catch (e) { toast(e.message, true); }
-        await load();
-        return;
-      }
-      try {
-        const res = await api("/connect", { method: "POST", body: JSON.stringify(payload) });
-        const r = res.report;
-        if (what === "preview") {
-          $("#cprev", body).innerHTML = `<ul class="adopt">
-            <li style="--k:var(--new)"><b>${r.matched}</b><div><strong>Already match the server</strong><small>Nothing to download for these.</small></div></li>
-            <li style="--k:var(--acc)"><b>${r.different.length}</b><div><strong>Different from the server</strong><small>Kept as they are and shown as edited.</small></div></li>
-            <li style="--k:var(--hold)"><b>${r.local_only}</b><div><strong>Only in this folder</strong><small>Kept and shown as new.</small></div></li>
-            <li><b>${r.to_download}</b><div><strong>To download</strong><small>${human(r.download_bytes)}</small></div></li></ul>`;
-          return;
-        }
-        dlg.close();
-        await load();
-      } catch (e) {
-        $("#cprev", body).innerHTML = `<p class="err">${esc(e.message)}</p>`;
-      }
-    });
 }
 
 /** Every project of a production this account can see (not only the ones the filter shows). */
@@ -751,7 +712,9 @@ $("#list").addEventListener("keydown", (e) => {
 // Long work (get latest, publish, syncing a folder, saving a draft) shows in a dock in the corner,
 // whichever screen is open: what is happening, how much is done, how fast, and how long is left.
 
-const progress = { all: {}, timer: 0 };
+// `closed`: finished cards put away with Done, by folder and start time, so the next run shows again.
+const progress = { all: {}, timer: 0, closed: new Set() };
+const runId = (key, p) => `${key}@${p.started_ms || 0}`;
 const VERB = { "get-latest": "Getting latest", publish: "Publishing", connect: "Syncing", draft: "Saving a draft", export: "Exporting", plugin: "Running" };
 
 function nameFor(key) {
@@ -773,14 +736,16 @@ function progressCard(key, p) {
   const wrapping = byBytes && p.bytes_done >= p.bytes_total && !p.finished;
   const frac = p.finished ? 1 : byBytes ? Math.min(1, p.bytes_done / p.bytes_total) : p.files_total ? Math.min(1, p.files_done / p.files_total) : null;
   const left = byBytes && p.rate > 0 && !p.finished && p.bytes_done < p.bytes_total ? (p.bytes_total - p.bytes_done) / p.rate : null;
-  const amount = p.finished ? "Done"
+  const amount = p.finished ? ""
     : byBytes ? `${human(p.bytes_done)} of ${human(p.bytes_total)}${p.files_total ? ` · ${p.files_done.toLocaleString()} of ${p.files_total.toLocaleString()} files` : ""}`
     : p.files_total ? `${p.files_done.toLocaleString()} of ${p.files_total.toLocaleString()} files` : "";
   const speed = !p.finished && !wrapping && p.rate > 0 ? `${human(p.rate)}/s` : "";
   return `<li class="${p.finished ? "done" : ""}">
     <div class="ptop"><b>${icon({ "get-latest": "cloud-download", publish: "cloud-upload", connect: "folder-sync", draft: "save", export: "archive", plugin: "puzzle" }[p.op] || "loader-circle")}${esc(VERB[p.op] || "Working on")}${name ? ` ${esc(name)}` : ""}</b><span>${frac === null ? "" : `${Math.floor(frac * 100)}%`}</span></div>
     <i class="pbar ${frac === null ? "wait" : ""}"><b style="width:${frac === null ? 100 : (frac * 100).toFixed(1)}%"></b></i>
-    <div class="pmeta"><span>${esc(p.finished ? "Finished" : wrapping ? "Finishing" : p.phase)}</span><span>${[amount, speed, left !== null && left > 2 ? `about ${clock(left)} left` : ""].filter(Boolean).map(esc).join(" · ")}</span></div>
+    <div class="pmeta"><span>${esc(p.finished ? "Finished" : wrapping ? "Finishing" : p.phase)}</span>${p.finished
+      ? `<button class="pdone" type="button" data-pdone="${esc(runId(key, p))}">Done</button>`
+      : `<span>${[amount, speed, left !== null && left > 2 ? `about ${clock(left)} left` : ""].filter(Boolean).map(esc).join(" · ")}</span>`}</div>
     ${p.current && !p.finished ? `<small title="${esc(p.current)}">${esc(p.current.split("/").pop())}</small>` : ""}
   </li>`;
 }
@@ -788,7 +753,7 @@ function progressCard(key, p) {
 function renderProgress() {
   const dock = $("#pdock");
   if (!dock) return;
-  const items = Object.entries(progress.all);
+  const items = Object.entries(progress.all).filter(([k, p]) => !(p.finished && progress.closed.has(runId(k, p))));
   dock.hidden = !items.length;
   dock.innerHTML = items.length ? `<ul>${items.map(([k, p]) => progressCard(k, p)).join("")}</ul>` : "";
   // The sidebar marks folders with work under way.
@@ -807,6 +772,12 @@ async function pollProgress() {
   }
   progress.timer = setTimeout(pollProgress, busy ? 350 : 2500);
 }
+$("#pdock")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pdone]");
+  if (!b) return;
+  progress.closed.add(b.dataset.pdone);
+  renderProgress();
+});
 /** Look at once (an operation was just started from this window). */
 function watchProgress() { setTimeout(pollProgress, 150); }
 pollProgress();
