@@ -216,6 +216,12 @@ the old one). A file's versions go back through its moves, each with the `path` 
 tags go with it, and a folder's tags go with the folder when everything in it moved. On a branch,
 the old path keeps its tags until nothing on any branch is left there.
 
+Links to a project: `https://<server>/open/p/{project id}` is a web page (no sign-in needed) that
+hands the project to the desktop app as `multiparity://open?server=<server address>&project=<id>`.
+The app opens it in Your work when it is synced, in Sync to this computer when it is not, or asks
+to sign in to that server first. Access is checked with the person's own account. Copy link on a
+project (web and desktop) gives the `/open/p/` address.
+
 ```ts
 type FileEntry = { path, size, file_hash, change: number, kind: string,
   claim?: { user: UserRef, since, device? }, tags: TagRef[] }

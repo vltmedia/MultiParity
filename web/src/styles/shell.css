@@ -83,6 +83,7 @@
 .auth .brand .thumbs .thumb { width: 92px; height: 66px; }
 .auth .form { padding: 48px 40px; display: flex; flex-direction: column; justify-content: center; }
 .auth .form .panel { gap: 16px; }
+.auth .openapp .btn { align-self: flex-start; }
 .auth .form .panel h2 { font-size: 30px; }
 
 @media (max-width: 1180px) {

@@ -9,7 +9,8 @@
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::UpdaterExt;
@@ -265,6 +266,32 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
     install_ready(&app).await
 }
 
+// ------------------------------------------------------------------ links
+//
+// `multiparity://open?server=<https://…>&project=<id>` opens a project from a link someone sent
+// (the server's /open/p/<id> page hands it over). Links wait here until the page takes them, so
+// one that started the app is not lost while the page loads.
+
+#[derive(Default)]
+struct Links(std::sync::Mutex<Vec<String>>);
+
+fn deliver_link(app: &AppHandle, url: &str) {
+    if !url.starts_with("multiparity:") {
+        return;
+    }
+    if let Ok(mut v) = app.state::<Links>().0.lock() {
+        v.push(url.to_string());
+    }
+    show_main(app);
+    let _ = app.emit_to("main", "open-link", ());
+}
+
+/// The links waiting to be opened, oldest first.
+#[tauri::command]
+fn take_links(app: AppHandle) -> Vec<String> {
+    app.state::<Links>().0.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -288,13 +315,36 @@ pub fn run() {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_env("MP_LOG").unwrap_or_else(|_| "info".into())).init();
 
     tauri::Builder::default()
+        // One app at a time: starting it again (or a link while it runs) comes to this one.
+        // With the deep-link feature, a link in the second start reaches on_open_url below.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_main(app)))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Updates::default())
-        .invoke_handler(tauri::generate_handler![pick_folder, default_root, open_server_page, open_path, reveal_path, update_status, check_update, install_update])
+        .manage(Links::default())
+        .invoke_handler(tauri::generate_handler![pick_folder, default_root, open_server_page, open_path, reveal_path, update_status, check_update, install_update, take_links])
         .setup(|app| {
+            // multiparity:// links. Installers register the scheme; registering again here also
+            // covers a copied or portable app on Windows and Linux.
+            #[cfg(any(windows, target_os = "linux"))]
+            if let Err(e) = app.deep_link().register_all() {
+                tracing::warn!(error = %e, "could not register multiparity:// links");
+            }
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                for u in urls {
+                    deliver_link(app.handle(), u.as_str());
+                }
+            }
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for u in event.urls() {
+                    deliver_link(&handle, u.as_str());
+                }
+            });
+
             // The daemon runs inside the app unless the command-line one is already running.
             tauri::async_runtime::spawn(async {
                 match mp_daemon::spawn(DAEMON, 20).await {

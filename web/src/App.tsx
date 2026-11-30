@@ -30,6 +30,7 @@ import NotFound from './pages/NotFound';
 import Look from './pages/Look';
 import Tokens from './pages/Tokens';
 import GetApp from './pages/GetApp';
+import OpenInApp from './pages/OpenInApp';
 import { ForgotPassword, ResetPassword } from './pages/auth/ResetPassword';
 import ErrorBoundary from './components/ErrorBoundary';
 
@@ -61,6 +62,7 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/invite/:token" element={<AcceptInvite />} />
+            <Route path="/open/p/:projectId" element={<OpenInApp />} />
             <Route path="/" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
             <Route path="/look" element={<RequireAuth><Look /></RequireAuth>} />
             <Route path="/access-tokens" element={<RequireAuth><Tokens /></RequireAuth>} />

@@ -138,6 +138,19 @@ export default function ProjectLayout() {
               ) : (
                 <span title={me.email}>As {me.name}</span>
               )}
+              <button
+                className="link fine share-link"
+                title="A link that opens this project in the MultiParity app, for anyone who can see it"
+                onClick={() => {
+                  const url = `${window.location.origin}/open/p/${project.id}`;
+                  navigator.clipboard.writeText(url).then(
+                    () => toast(`Copied a link to ${project.name}. It opens in the desktop app for anyone with access.`),
+                    () => window.prompt('Copy this link:', url),
+                  );
+                }}
+              >
+                Copy link
+              </button>
             </div>
             {!project.is_view && <div className="menu-wrap">
               <Menu

@@ -71,7 +71,7 @@ const LABEL_ICONS = [
   ["Show older changes", "history"], ["Space used", "hard-drive"],
   ["Export", "archive"], ["Plugins", "puzzle"], ["Look it up", "search"], ["Check for update", "refresh-cw"], ["Install", "download"], ["Update", "download"], ["Select all visible", "check-check"], ["Select all", "check-check"], ["Clear visible", "x"], ["Clear all", "x"], ["Show everything", "eye"],
   ["Projects", "folder-kanban"], ["Accounts", "user-round"], ["Files", "files"], ["History", "history"], ["Branches", "git-branch"], ["Drafts", "file-clock"],
-  ["All", "layers"], ["On this computer", "hard-drive"], ["Not on this computer", "cloud-download"], ["Edited", "pencil-line"], ["Remove from this computer", "trash-2"], ["Refresh", "refresh-cw"], ["Choose folders", "folder-open"],
+  ["All", "layers"], ["On this computer", "hard-drive"], ["Not on this computer", "cloud-download"], ["Edited", "pencil-line"], ["Remove from this computer", "trash-2"], ["Refresh", "refresh-cw"], ["Copy link", "copy"], ["Choose folders", "folder-open"],
 ];
 function iconForLabel(text) {
   for (const [label, name] of LABEL_ICONS) {
@@ -299,7 +299,7 @@ function projectRow({ g, p, ws, st, unpublished }) {
 function detail(g, p, ws) {
   if (!ws) {
     return `<div class="detail"><div><h3>Not on this computer</h3><p class="note">Turn it on to choose a folder. If the folder already has files from this project, they are kept and matched, never deleted.</p></div>
-      <div class="side-acts"><button class="btn pri" data-act="connect">Sync to this computer</button><button class="btn" data-act="web">Open on the web</button></div></div>`;
+      <div class="side-acts"><button class="btn pri" data-act="connect">Sync to this computer</button><button class="btn" data-act="web">Open on the web</button><button class="btn" data-act="share" title="A link that opens this project in someone's MultiParity app">Copy link</button></div></div>`;
   }
   const tree = state.trees[ws.id];
   return `<div class="detail">
@@ -310,6 +310,7 @@ function detail(g, p, ws) {
       <button class="btn" data-act="save-folders">Save folder choices</button>
       <button class="btn" data-act="latest">Get latest</button>
       <button class="btn" data-act="web">Open project</button>
+      <button class="btn" data-act="share" title="A link that opens this project in someone's MultiParity app">Copy link</button>
       <button class="btn" data-act="move">Move folder…</button>
       <button class="btn" data-act="disconnect">Stop syncing</button>
       ${removeHtml(ws)}
@@ -420,6 +421,12 @@ async function onAction(act, key, el) {
   if (act === "move") return moveFolderDialog(ws, p);
   if (act === "disconnect") return confirmDisconnect(ws, p);
   if (act === "remove") return confirmRemove(ws, p);
+  if (act === "share") {
+    const url = `${g.account.server.replace(/\/+$/, "")}/open/p/${p.project.id}`;
+    try { await navigator.clipboard.writeText(url); toast(`Copied a link to ${p.project.name}. It opens in the app for anyone with access to it.`); }
+    catch (_) { prompt("Copy this link:", url); }
+    return;
+  }
   if (act === "web") return invoke("open_server_page", { accountId: g.account.id, path: `/p/${p.project.id}/today` }) ?? window.open(`${g.account.server}/p/${p.project.id}/today`);
   if (act === "latest") {
     el.disabled = true; el.textContent = "Getting latest…";
