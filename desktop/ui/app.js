@@ -71,7 +71,7 @@ const LABEL_ICONS = [
   ["Show older changes", "history"], ["Space used", "hard-drive"],
   ["Export", "archive"], ["Plugins", "puzzle"], ["Look it up", "search"], ["Check for update", "refresh-cw"], ["Install", "download"], ["Update", "download"], ["Select all visible", "check-check"], ["Select all", "check-check"], ["Clear visible", "x"], ["Clear all", "x"], ["Show everything", "eye"],
   ["Projects", "folder-kanban"], ["Accounts", "user-round"], ["Files", "files"], ["History", "history"], ["Branches", "git-branch"], ["Drafts", "file-clock"],
-  ["All", "layers"], ["On this computer", "hard-drive"], ["Not on this computer", "cloud-download"], ["Has my work", "pencil-line"],
+  ["All", "layers"], ["On this computer", "hard-drive"], ["Not on this computer", "cloud-download"], ["Edited", "pencil-line"], ["Remove from this computer", "trash-2"],
 ];
 function iconForLabel(text) {
   for (const [label, name] of LABEL_ICONS) {
@@ -163,7 +163,7 @@ async function load() {
   try {
     state.accounts = await api("/accounts");
     loadAdmin();
-    conn.textContent = state.accounts.length ? `Syncing on this computer` : "Not signed in yet";
+    conn.textContent = state.accounts.length ? "Connected" : "Not signed in yet";
     conn.classList.remove("bad");
   } catch (e) {
     conn.textContent = "The background service is starting…";
@@ -312,6 +312,7 @@ function detail(g, p, ws) {
       <button class="btn" data-act="web">Open project</button>
       <button class="btn" data-act="move">Move folder…</button>
       <button class="btn" data-act="disconnect">Stop syncing</button>
+      ${removeHtml(ws)}
       <p>${esc(ws.root)}</p>
       <p>Branch ${esc(ws.branch_name)} · as ${esc(ws.account_email)}</p>
     </div></div>`;
@@ -418,6 +419,7 @@ async function onAction(act, key, el) {
   if (act === "work") return openWork(ws.id);
   if (act === "move") return moveFolderDialog(ws, p);
   if (act === "disconnect") return confirmDisconnect(ws, p);
+  if (act === "remove") return confirmRemove(ws, p);
   if (act === "web") return invoke("open_server_page", { accountId: g.account.id, path: `/p/${p.project.id}/today` }) ?? window.open(`${g.account.server}/p/${p.project.id}/today`);
   if (act === "latest") {
     el.disabled = true; el.textContent = "Getting latest…";
@@ -571,6 +573,57 @@ function confirmDisconnect(ws, p) {
     <p>The folder <b>${esc(ws.root)}</b> and every file in it stay where they are. MultiParity stops watching it, and you can turn it back on at any time.</p>
     <div class="dlg-acts"><button class="btn" value="cancel">Keep syncing</button><button class="btn pri" value="go">Stop syncing</button></div>`,
     async (_, __, dlg) => { await api(`/workspaces/${ws.id}/disconnect`, { method: "POST", body: "{}" }); dlg.close(); load(); });
+}
+
+/** Unpublished changes in a synced folder, once its status is known (null until then). */
+function unpublishedIn(ws) {
+  const st = state.statuses[ws.id];
+  return st ? st.new.length + st.edited.length + st.deleted.length : null;
+}
+
+/** Remove from this computer, marked Safe when everything in the folder is published. */
+function removeHtml(ws) {
+  const n = unpublishedIn(ws);
+  const mark = n === null ? `<span class="safe wait">Checking…</span>`
+    : n ? `<span class="safe no" title="${n} file${n === 1 ? " has" : "s have"} changes that are not published">Unsafe</span>`
+    : `<span class="safe yes" title="Everything here is published">Safe</span>`;
+  return `<div class="remove-row"><button class="btn danger" data-act="remove">Remove from this computer…</button>${mark}</div>`;
+}
+
+async function confirmRemove(ws, p) {
+  // Look again now: the folder may have changed since the list was drawn.
+  try { state.statuses[ws.id] = await api(`/workspaces/${ws.id}/status`); } catch (_) {}
+  const st = state.statuses[ws.id];
+  const n = unpublishedIn(ws) || 0;
+  const ignored = st && st.ignored ? st.ignored : 0;
+  const name = p.project.name;
+  dialog(`<h2>Remove ${esc(name)} from this computer?</h2>
+    <p>This deletes the folder <b>${esc(ws.root)}</b> and everything in it from this computer, and stops syncing it.</p>
+    ${n ? `<div class="notice bad"><b>Unsafe: ${n} file${n === 1 ? " has" : "s have"} changes that are not published.</b> They are not on the server, so they are gone for good, along with the checkpoints kept on this computer. Publish them first if you want to keep them.</div>`
+        : `<div class="notice good"><b>Safe:</b> everything in this folder is published. The server keeps every file, and you can sync ${esc(name)} again at any time.</div>`}
+    ${ignored ? `<p class="note">${ignored} ignored file${ignored === 1 ? " or folder" : "s or folders"} (renders, caches and the like) are only on this computer and are deleted too.</p>` : ""}
+    <p class="note">Files on the server and on other people's computers are not touched.</p>
+    <label class="wz-field"><span>Type <b>${esc(name)}</b> to confirm</span><input id="rm-name" autocomplete="off" spellcheck="false"></label>
+    <p class="err" id="rm-err" role="alert" hidden></p>
+    <div class="dlg-acts"><button class="btn" value="cancel">Keep it</button><button class="btn danger" value="go">${n ? `Delete, losing ${n} change${n === 1 ? "" : "s"}` : "Remove from this computer"}</button></div>`,
+    async (_, body, dlg) => {
+      const typed = $("#rm-name", body).value;
+      const err = $("#rm-err", body);
+      if (typed.trim() !== name.trim()) { err.textContent = `Type ${name} exactly to confirm.`; err.hidden = false; $("#rm-name", body).focus(); return; }
+      const btn = body.querySelector("button[value=go]");
+      btn.disabled = true; btn.textContent = "Deleting…";
+      try {
+        const r = await api(`/workspaces/${ws.id}/remove`, { method: "POST", body: JSON.stringify({ confirm: typed, unpublished: n > 0 }) });
+        dlg.close();
+        toast(r.left ? `Removed ${name} from this computer. ${r.left} file${r.left === 1 ? " was" : "s were"} open in another app and stayed in ${r.root}.` : `Removed ${name} from this computer.`);
+        delete state.statuses[ws.id];
+        load();
+      } catch (e) {
+        err.textContent = e.message; err.hidden = false;
+        btn.disabled = false; btn.textContent = "Try again";
+      }
+    });
+  setTimeout(() => { const i = $("#rm-name"); if (i) i.focus(); }, 0);
 }
 
 // ------------------------------------------------------------------ accounts

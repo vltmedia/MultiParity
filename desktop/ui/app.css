@@ -145,6 +145,7 @@ dialog .pathrow input { flex: 1; border: var(--bw) solid var(--btn-line); paddin
 .notice { border-left: 4px solid var(--ink); background: var(--card); padding: 11px 14px; font-size: 13.5px; margin-bottom: 14px; border-radius: var(--r-small); }
 .notice.hold { border-color: var(--hold); background: var(--holdbg); }
 .notice.bad { border-color: var(--warn); background: var(--badbg); }
+.notice.good { border-color: var(--new); background: var(--newbg); }
 .notice ul { margin: 8px 0 4px; } .notice li { padding: 2px 0; } .notice li span { font-weight: 600; }
 .notice p { margin: 6px 0 8px; }
 .work { display: grid; grid-template-columns: 1fr 330px; gap: 22px; align-items: start; }
@@ -508,3 +509,17 @@ li.cat .chip { font-size: 11px; padding: 1px 7px; }
 #v-plugins .pathrow { display: flex; gap: 8px; }
 #v-plugins .pathrow input { flex: 1; min-width: 0; border: var(--bw) solid var(--btn-line); padding: 9px 11px; border-radius: var(--r-btn); background: var(--field); color: var(--ink); }
 .pl-main .pl-src { display: block; margin-top: 2px; }
+
+/* Projects filters: icons only; the name is in the tooltip and for screen readers. */
+#filters button { padding: 7px 11px; }
+#filters button svg.ic { margin: 0; }
+
+/* Remove from this computer, with whether it is safe. */
+.btn.danger { color: var(--warn); border-color: var(--warn); }
+.btn.danger:hover:not(:disabled) { background: var(--badbg); }
+.remove-row { display: flex; align-items: center; gap: 8px; }
+.remove-row .btn { flex: 1; }
+.safe { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.safe.yes { color: var(--new); }
+.safe.no { color: var(--warn); }
+.safe.wait { color: var(--mute, inherit); border-style: dashed; font-weight: 600; }

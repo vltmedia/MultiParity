@@ -286,6 +286,7 @@ pub async fn run(listen: &str, interval: u64) -> Result<()> {
         .route("/local/workspaces/:id/no-checkpoint", post(no_checkpoint_add))
         .route("/local/workspaces/:id/space", get(space))
         .route("/local/workspaces/:id/disconnect", post(disconnect))
+        .route("/local/workspaces/:id/remove", post(remove_folder))
         .route("/local/workspaces/:id/draft", post(save_draft))
         .route("/local/workspaces/:id/checkpoints/:cp", get(checkpoint_detail))
         .route("/local/workspaces/:id/rewind", post(rewind))
@@ -1130,6 +1131,79 @@ async fn disconnect(Path(id): Path<String>) -> DResult<Json<Value>> {
     let ws = find_ws(&id)?;
     Registry::remove(&ws.root)?;
     Ok(Json(json!({ "root": display_path(&ws.root) })))
+}
+
+#[derive(Deserialize)]
+struct RemoveBody {
+    /// The project's name, typed by the person to confirm.
+    confirm: String,
+    /// Also when files have unpublished changes (they are lost).
+    #[serde(default)]
+    unpublished: bool,
+}
+
+/// Stop syncing a folder and delete it from this computer. Nothing on the server changes. Refused
+/// when the folder has unpublished changes unless `unpublished` says the person knows.
+async fn remove_folder(State(s): State<DState>, Path(id): Path<String>, Json(b): Json<RemoveBody>) -> DResult<Json<Value>> {
+    let ws = find_ws(&id)?;
+    if b.confirm.trim() != ws.config.project_name.trim() {
+        return Err(DErr(StatusCode::UNPROCESSABLE_ENTITY, format!("Type {} exactly to confirm.", ws.config.project_name)));
+    }
+    let root = ws.root.clone();
+    // Never a drive, the home folder or anything that close to the top.
+    let home = dirs::home_dir();
+    let depth = root.components().filter(|c| matches!(c, std::path::Component::Normal(_))).count();
+    if depth < 2 || home.as_deref().map(|h| root == h || h.starts_with(&root)).unwrap_or(false) {
+        return Err(DErr(StatusCode::CONFLICT, format!("{} is too close to the top of the disk to delete from here. Stop syncing it and delete what you want yourself.", display_path(&root))));
+    }
+    let lock = s.lock_for(&ws.config.id).await;
+    let _g = lock.lock().await;
+    let r2 = root.clone();
+    let st = tokio::task::spawn_blocking(move || -> Result<scan::Status> { scan::status(&Workspace::open(&r2)?, &[]) })
+        .await
+        .map_err(|e| anyhow::anyhow!(e))??;
+    let unpublished = st.new.len() + st.edited.len() + st.deleted.len();
+    if unpublished > 0 && !b.unpublished {
+        return Err(DErr(StatusCode::CONFLICT, format!("{unpublished} file(s) in this folder have changes that are not published. Publish or discard them first, or confirm that they will be lost.")));
+    }
+    Registry::remove(&root)?;
+    let r3 = root.clone();
+    let left = tokio::task::spawn_blocking(move || -> usize {
+        if std::fs::remove_dir_all(&r3).is_ok() {
+            return 0;
+        }
+        // Something is open in another app: delete what can be deleted and say what is left.
+        let mut left = 0;
+        for e in walkdir_all(&r3) {
+            if e.is_file() && std::fs::remove_file(&e).is_err() {
+                left += 1;
+            }
+        }
+        let _ = std::fs::remove_dir_all(&r3);
+        left
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!(e))?;
+    Ok(Json(json!({ "root": display_path(&root), "left": left })))
+}
+
+/// Every file and folder under `root`, deepest first.
+fn walkdir_all(root: &std::path::Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        if let Ok(rd) = std::fs::read_dir(&d) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                    stack.push(p.clone());
+                }
+                out.push(p);
+            }
+        }
+    }
+    out.reverse();
+    out
 }
 
 async fn ignore_add(Path(id): Path<String>, Json(b): Json<IgnoreBody>) -> DResult<Json<Value>> {
