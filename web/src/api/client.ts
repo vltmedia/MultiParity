@@ -41,6 +41,9 @@ import type {
   Role,
   StorageCheckReport,
   StorageMove,
+  ViewPreview,
+  ViewSettings,
+  ViewSource,
   StorageOverview,
   BackupStatus,
   Tag,
@@ -281,6 +284,12 @@ export const api = {
 
   // admin
   admin: {
+    createView: (org: string, body: { name: string; client?: string; production?: string; sources: ViewSource[] }) =>
+      request<Project>('POST', `/admin/orgs/${enc(org)}/views`, body),
+    view: (pid: string) => request<ViewSettings>('GET', `/admin/projects/${enc(pid)}/view`),
+    updateView: (pid: string, sources: ViewSource[]) => request<Project & { view_change: number | null }>('PUT', `/admin/projects/${enc(pid)}/view`, { sources }),
+    previewView: (org: string, sources: ViewSource[], view?: string) =>
+      request<ViewPreview>('POST', `/admin/orgs/${enc(org)}/views/preview`, { sources, view }),
     overview: (org?: string) => request<AdminOverview>('GET', '/admin/overview', undefined, { org }),
     users: (q?: { q?: string; org?: string; status?: string }) =>
       request<AdminUser[]>('GET', '/admin/users', undefined, q),

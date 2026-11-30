@@ -113,6 +113,42 @@ type WhoCanSee = { user: UserRef, role: Role, level: 'none'|'read'|'write'|'admi
 
 Changes apply straight away. Invites can give policies on joining (`policies` below).
 
+## Views
+
+A view is a read-only project (`is_view: true` on `ProjectSummary`) whose Main branch the server
+keeps in step with files picked from other projects of the same organization. Everything that
+reads a project works on a view; writing to one (publish, claims, tags, branches) returns `403`.
+When a source changes, the view gets a change of its own (event `change.published` with
+`data.view: true`), its message naming the source's change.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/api/admin/orgs/{org}/views` | `{name, client?, production?, sources: Source[]}` | `Project` |
+| POST | `/api/admin/orgs/{org}/views/preview` | `{sources: Source[], view?}` | `Preview` (saves nothing) |
+| GET | `/api/admin/projects/{p}/view` | | `{sources: Source[] (with project_name, branch_name, tag_name), checked_at, problems: string[]}` |
+| PUT | `/api/admin/projects/{p}/view` | `{sources: Source[]}` (replaces them) | `Project & {view_change: number \| null}` |
+
+```ts
+type Source = {
+  project: id,          // a project (not a view) of the same organization
+  branch?: id | null,   // default: its main branch
+  folder?: string,      // only what is inside it, subfolders included; '' = whole project
+  include?: string[],   // patterns; none = everything in the folder
+  exclude?: string[],   // patterns left out even when they match
+  tag?: id | null,      // only files with this tag (on the file or a folder above it)
+  put_in?: string,      // folder in the view; '' = top level
+}
+type Preview = { count, size, per_source: number[], names: string[], problems: string[],
+  files: Array<{ path, size, source: number, from: string, kind }>,   // first 300
+  clashes: Array<{ path, shown_from, left_out_from, left_out_path }> } // first source wins
+```
+
+Patterns are matched against the path inside `folder`, ignoring case: a name (`*.mov`,
+`renders`) at any depth, where a matching folder brings everything in it; a path from the folder
+(`cuts/approved/`, `/cuts/*.mov`), where `*` stays within one name and `**` crosses folders; or
+`re:` and a regular expression. A source whose branch or tag was removed shows nothing and is
+listed in `problems`.
+
 ## Exports
 
 Write one branch, as it is now, as plain files or one `.zip`: to the server's exports folder

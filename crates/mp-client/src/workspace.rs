@@ -60,6 +60,9 @@ pub struct WorkspaceConfig {
     /// What the project said last time we asked ("server" or "local").
     #[serde(default)]
     pub project_checkpoint_storage: Option<String>,
+    /// The project is a view: read-only, so nothing is claimed or checkpointed here.
+    #[serde(default)]
+    pub project_is_view: bool,
 }
 
 fn yes() -> bool {
@@ -69,7 +72,7 @@ fn yes() -> bool {
 impl WorkspaceConfig {
     /// True when the daemon should take checkpoints by itself in this folder.
     pub fn auto_checkpoints_on(&self) -> bool {
-        self.auto_checkpoints.unwrap_or(self.project_auto_checkpoints)
+        !self.project_is_view && self.auto_checkpoints.unwrap_or(self.project_auto_checkpoints)
     }
 
     /// True when checkpoints go to the server instead of this computer's disk.

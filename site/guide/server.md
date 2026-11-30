@@ -78,6 +78,31 @@ Anyone can also export a project to their own computer from the desktop app: **E
 synced project writes the published files of that branch into a folder or a `.zip`, copying the
 files they already have and downloading the rest. Their unpublished edits are not included.
 
+## Showing finished work: views
+
+A **view** is a read-only project made of files picked from other projects in the same
+organization, such as a production's approved cuts for people who should see them but not the work
+in progress. Make one with **New view** in **Admin > Projects**. For each project it shows files
+from, choose:
+
+- **Folder**: only what is inside it, subfolders included. Empty: the whole project.
+- **Only files tagged**: only files with that tag, on the file or a folder above it. A file shows
+  up when it is tagged and leaves when the tag comes off. Without a tag, the folder and patterns
+  decide.
+- **Only files matching** and **Ignore**: one pattern per line. A name such as `*.mov` or
+  `renders` is found at any depth, and a matching folder brings everything in it. A path such as
+  `cuts/approved/` starts from the folder above. `re:` starts a regular expression.
+- **Put them in**: a folder in the view, handy when it shows several projects.
+
+The dialog shows what the view will hold as you type. After that the server keeps it up to date
+by itself: whenever someone publishes or tags something in a source, the view gets a change of its
+own, named after the source's ("Rimefall: Colour pass"). Nothing is copied unless a source keeps
+its data in another storage location.
+
+Nobody can publish, claim or tag in a view. People see it like any other project on the web and
+can sync it with the desktop app to get the files. Give them access to it on the **Policies** page,
+for example a policy with `read` on the view only.
+
 ## Next steps
 
 - **[Backups](/docs/BACKUP)**: nightly backups of the database and all file data, with a tested

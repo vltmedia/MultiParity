@@ -494,9 +494,10 @@ pub async fn trim_cache(api: Option<&Api>, ws: &Workspace) -> Result<CacheReport
 pub async fn refresh_project_settings(api: &Api, ws: &mut Workspace) -> Result<bool> {
     let p = api.project(&ws.config.project_id).await?;
     let storage = Some(p.checkpoint_storage).filter(|s| !s.is_empty());
-    if storage != ws.config.project_checkpoint_storage || p.auto_checkpoints != ws.config.project_auto_checkpoints {
+    if storage != ws.config.project_checkpoint_storage || p.auto_checkpoints != ws.config.project_auto_checkpoints || p.is_view != ws.config.project_is_view {
         ws.config.project_checkpoint_storage = storage;
         ws.config.project_auto_checkpoints = p.auto_checkpoints;
+        ws.config.project_is_view = p.is_view;
         crate::workspace::write_json_atomic(&Workspace::mp_dir(&ws.root).join("workspace.json"), &ws.config)?;
         return Ok(true);
     }

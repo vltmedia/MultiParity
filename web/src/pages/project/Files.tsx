@@ -28,6 +28,8 @@ export default function Files() {
   const href = useHref();
   const { toast, fail } = useUi();
   const { busy, run } = useAction();
+  // A view shows files from other projects: nothing here can be claimed, tagged or changed.
+  const ro = !!project.is_view;
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   // Files as a table, or as a size map (every file a block as big as the space it takes).
@@ -75,7 +77,7 @@ export default function Files() {
     if (f.claim) return { cls: 'theirs', label: `Claimed by ${firstName(f.claim.user.name)}` };
     if (onBranch && f.change > ws!.synced_change) return { cls: 'behind', label: 'Newer available' };
     if (onBranch) return { cls: 'ok', label: 'Up to date' };
-    return { cls: 'free', label: 'Free to claim' };
+    return { cls: 'free', label: ro ? 'Read only' : 'Free to claim' };
   };
 
   const rows: Row[] = useMemo(() => {
@@ -218,16 +220,16 @@ export default function Files() {
               {t.name}
             </button>
           ))}
-          <button className="tagf add" onClick={() => setNewTag(true)}>New tag</button>
+          {!ro && <button className="tagf add" onClick={() => setNewTag(true)}>New tag</button>}
         </div>
 
         {selected.length > 0 && (
           <div className="selbar" role="region" aria-label="Selected files">
             <span>{plural(selected.length, 'file')} selected</span>
-            {freeSel.length > 0 && <button className="btn sm" disabled={!!busy} onClick={() => claim(freeSel.map((f) => f.path))}>Claim {freeSel.length > 1 ? plural(freeSel.length, 'file') : ''}</button>}
-            {mineSel.length > 0 && <button className="btn sm" disabled={!!busy} onClick={() => release(mineSel.map((f) => f.path))}>Release {mineSel.length > 1 ? plural(mineSel.length, 'file') : ''}</button>}
-            {theirsSel.length === 1 && <button className="btn sm" disabled={!!busy} onClick={() => nudge(theirsSel[0])}>Ask {firstName(theirsSel[0].claim!.user.name)} to release</button>}
-            <Menu label="Add a tag to the selected files" button="Add tag">
+            {!ro && freeSel.length > 0 && <button className="btn sm" disabled={!!busy} onClick={() => claim(freeSel.map((f) => f.path))}>Claim {freeSel.length > 1 ? plural(freeSel.length, 'file') : ''}</button>}
+            {!ro && mineSel.length > 0 && <button className="btn sm" disabled={!!busy} onClick={() => release(mineSel.map((f) => f.path))}>Release {mineSel.length > 1 ? plural(mineSel.length, 'file') : ''}</button>}
+            {!ro && theirsSel.length === 1 && <button className="btn sm" disabled={!!busy} onClick={() => nudge(theirsSel[0])}>Ask {firstName(theirsSel[0].claim!.user.name)} to release</button>}
+            {!ro && <Menu label="Add a tag to the selected files" button="Add tag">
               {(close) => (
                 <>
                   {tagList.map((t) => (
@@ -239,8 +241,8 @@ export default function Files() {
                   {!tagList.length && <p className="fine" style={{ padding: 8 }}>No tags yet.</p>}
                 </>
               )}
-            </Menu>
-            {selected.some((f) => f.tags.length) && (
+            </Menu>}
+            {!ro && selected.some((f) => f.tags.length) && (
               <Menu label="Remove a tag from the selected files" button="Remove tag">
                 {(close) => (
                   <>
@@ -268,7 +270,7 @@ export default function Files() {
         {files.error !== undefined && <ErrorNote error={files.error} doing="load the files" retry={files.reload} />}
         {files.data && total === 0 && (
           <Empty title={tag || qLive ? 'No files match' : 'This folder is empty'}>
-            {tag || qLive ? 'Try another tag, or clear the search.' : ws ? 'Save files into the folder on your computer; they show up as New by themselves.' : 'Files appear here once someone publishes them.'}
+            {tag || qLive ? 'Try another tag, or clear the search.' : ro ? 'Nothing in the projects this view follows matches its rules yet.' : ws ? 'Save files into the folder on your computer; they show up as New by themselves.' : 'Files appear here once someone publishes them.'}
           </Empty>
         )}
         {total > 0 && mode === 'map' && !qLive && files.data && (
@@ -352,10 +354,10 @@ export default function Files() {
                       {f.tags.map((t) => (
                         <span key={t.id} className="tag" style={{ ['--t' as string]: t.color }}>
                           {t.name}
-                          <button aria-label={`Remove ${t.name} from ${baseName(f.path)}`} title={`Remove ${t.name}`} onClick={() => removeTag(t, [f.path])}>×</button>
+                          {!ro && <button aria-label={`Remove ${t.name} from ${baseName(f.path)}`} title={`Remove ${t.name}`} onClick={() => removeTag(t, [f.path])}>×</button>}
                         </span>
                       ))}
-                      <Menu label={`Add a tag to ${baseName(f.path)}`} button="Add tag" className="addtag">
+                      {!ro && <Menu label={`Add a tag to ${baseName(f.path)}`} button="Add tag" className="addtag">
                         {(close) => (
                           <>
                             {tagList.filter((t) => !f.tags.some((x) => x.id === t.id)).map((t) => (
@@ -366,7 +368,7 @@ export default function Files() {
                             ))}
                           </>
                         )}
-                      </Menu>
+                      </Menu>}
                     </td>
                     <td className="kindcol">{KIND_LABEL[f.kind] || f.kind}</td>
                     <td className="r">{size(f.size)}</td>
@@ -377,7 +379,7 @@ export default function Files() {
             </tbody>
           </table>
         )}
-        {ws && onBranch && files.data && (
+        {ws && onBranch && files.data && !ro && (
           <div className="drop">
             <b>To add files, save them into {ws.root}{prefix ? '/' + prefix : ''}.</b> They show up here as New by themselves, ticked for your next change.
           </div>
@@ -450,7 +452,7 @@ function VersionsDialog({ file, edited, onClose, onChanged }: { file: FileEntry;
   const list = useAsync(() => api.versions(project.id, branch.id, file.path), [project.id, branch.id, file.path]);
   const name = baseName(file.path);
   const inFolder = !!ws && ws.branch_id === branch.id;
-  const protectedBranch = branch.protected && project.my_role !== 'admin' && project.my_role !== 'owner';
+  const protectedBranch = !!project.is_view || (branch.protected && project.my_role !== 'admin' && project.my_role !== 'owner');
 
   async function makeLatest(v: FileVersion) {
     const r = await run('latest', `make change ${v.change}'s version the latest`, () => api.restoreVersion(project.id, branch.id, file.path, v.change));
@@ -501,7 +503,7 @@ function VersionsDialog({ file, edited, onClose, onChanged }: { file: FileEntry;
                 {!gone && (
                   <div className="vacts">
                     <button className="btn sm" onClick={() => downloadFile(project.id, branch.id, file.path, v.change).catch((e) => fail(e, 'download that version'))}>Download</button>
-                    {inFolder && !(v.current && !edited) && (
+                    {inFolder && !project.is_view && !(v.current && !edited) && (
                       <button className="btn sm" disabled={!!busy} title="Put this version in your folder in place of the file. Publish it to make it the latest." onClick={() => toFolder(v, 'folder')}>Put back</button>
                     )}
                     {!v.current && !protectedBranch && (

@@ -73,6 +73,37 @@ export type ProjectSummary = {
   production?: { id: Id; name: string; main_project_id: Id | null } | null;
   /** the main project of its production: listed first, and where opening the production lands */
   is_main?: boolean;
+  /** a view: read-only, showing files picked from other projects (kept up to date by the server) */
+  is_view?: boolean;
+};
+
+/** One project a view shows files from, and which. */
+export type ViewSource = {
+  project: Id;
+  /** the source's main branch when absent */
+  branch?: Id | null;
+  /** only what is inside this folder, subfolders included; '' is the whole project */
+  folder: string;
+  /** names, paths or re: expressions; none means everything in the folder */
+  include: string[];
+  exclude: string[];
+  /** only files with this tag; absent: no tag needed */
+  tag?: Id | null;
+  /** where the files go in the view; '' is its top level */
+  put_in: string;
+  project_name?: string | null;
+  branch_name?: string | null;
+  tag_name?: string | null;
+};
+export type ViewSettings = { sources: ViewSource[]; checked_at: Time | null; problems: string[] };
+export type ViewPreview = {
+  count: number;
+  size: number;
+  per_source: number[];
+  files: Array<{ path: string; size: number; source: number; from: string; kind: string }>;
+  clashes: Array<{ path: string; shown_from: string; left_out_from: string; left_out_path: string }>;
+  problems: string[];
+  names: string[];
 };
 
 export type Client = { id: Id; name: string; created_at: Time; productions: number; projects: number };

@@ -146,7 +146,7 @@ export function Menu({
 
 // ---------- dialogs ----------
 
-export function Dialog({ title, children, onClose, wide }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+export function Dialog({ title, children, onClose, wide, className }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
   useEffect(() => {
@@ -175,7 +175,7 @@ export function Dialog({ title, children, onClose, wide }: { title: string; chil
   }, [onClose]);
   return (
     <div className="veil" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`dialog ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={id} ref={box}>
+      <div className={`dialog ${wide ? 'wide' : ''} ${className || ''}`} role="dialog" aria-modal="true" aria-labelledby={id} ref={box}>
         <h2 id={id}>{title}</h2>
         {children}
       </div>

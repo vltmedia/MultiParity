@@ -29,6 +29,7 @@ pub struct FilesQuery {
 pub async fn list_files(State(s): State<AppState>, user: CurrentUser, Path((p, b)): Path<(Uuid, Uuid)>, Query(q): Query<FilesQuery>) -> ApiResult<Json<Vec<Value>>> {
     access::project(&s, &user, p, Level::Read).await?;
     let mut conn = s.db.acquire().await?;
+    crate::branches::load_branch(&mut conn, p, b).await?;
     let scope = claim_scope(&mut conn, b).await?;
     drop(conn);
     let prefix = q.prefix.as_deref().map(|x| x.trim_matches('/')).filter(|x| !x.is_empty()).map(|x| format!("{x}/"));
@@ -194,9 +195,10 @@ pub struct VersionsQuery {
 pub async fn versions(State(s): State<AppState>, user: CurrentUser, Path(p): Path<Uuid>, Query(q): Query<VersionsQuery>) -> ApiResult<Json<Value>> {
     access::project(&s, &user, p, Level::Read).await?;
     let path = mp_core::paths::normalize(&q.path).ok_or_else(|| ApiError::invalid("That is not a valid path inside a project."))?;
-    let now: Option<String> = sqlx::query_scalar("SELECT file_hash FROM tree_entries WHERE branch_id = $1 AND path = $2")
+    let now: Option<String> = sqlx::query_scalar("SELECT t.file_hash FROM tree_entries t JOIN branches b ON b.id = t.branch_id AND b.project_id = $3 WHERE t.branch_id = $1 AND t.path = $2")
         .bind(q.branch)
         .bind(&path)
+        .bind(p)
         .fetch_optional(&s.db)
         .await?
         .flatten();
@@ -332,9 +334,10 @@ pub async fn download(State(s): State<AppState>, user: CurrentUser, Path(p): Pat
             .fetch_optional(&s.db)
             .await?
             .ok_or_else(|| ApiError::not_found(&format!("That file in change {n}")))?,
-        None => sqlx::query("SELECT m.chunks FROM tree_entries t JOIN manifests m ON m.hash = t.manifest_hash WHERE t.branch_id = $1 AND t.path = $2")
+        None => sqlx::query("SELECT m.chunks FROM tree_entries t JOIN branches b ON b.id = t.branch_id AND b.project_id = $3 JOIN manifests m ON m.hash = t.manifest_hash WHERE t.branch_id = $1 AND t.path = $2")
             .bind(q.branch)
             .bind(&q.path)
+            .bind(p)
             .fetch_optional(&s.db)
             .await?
             .ok_or_else(|| ApiError::not_found("That file"))?,

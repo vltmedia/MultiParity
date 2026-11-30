@@ -22,6 +22,7 @@ mod mcp;
 mod sync;
 mod tags;
 mod thumbs;
+mod views;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -109,6 +110,9 @@ pub fn router() -> Router<AppState> {
         .route("/admin/policies/:id", patch(policies::update).delete(policies::remove))
         .route("/admin/policies/:id/people", put(policies::set_people))
         .route("/admin/projects/:p/who", get(policies::who))
+        .route("/admin/orgs/:org/views", post(views::create))
+        .route("/admin/orgs/:org/views/preview", post(views::preview))
+        .route("/admin/projects/:p/view", get(views::get).put(views::update))
         .route("/admin/projects", get(admin::list_projects))
         .route("/admin/projects/:p", patch(admin::update_project))
         .route("/admin/projects/:p/archive", post(admin::archive_project))

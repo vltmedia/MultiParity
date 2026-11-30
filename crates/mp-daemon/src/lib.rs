@@ -376,7 +376,7 @@ async fn background_pass(state: &DState) -> Result<()> {
         if st.is_clean() {
             continue;
         }
-        if ws.config.auto_claim {
+        if ws.config.auto_claim && !ws.config.project_is_view {
             let wanted: Vec<String> = st.edited.iter().chain(&st.new).map(|f| f.path.clone()).filter(|p| mp_core::kind::is_claimable(p)).collect();
             if !wanted.is_empty() {
                 if let Ok(api) = ops::api_for(&ws) {

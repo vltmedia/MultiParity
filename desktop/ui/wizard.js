@@ -85,6 +85,11 @@ function wizRender() {
       <textarea id="wz-msg" class="wz-msg" placeholder="First version of the project files" ${dis}>${esc(wiz.message)}</textarea>
       ${err}
       <div class="dlg-acts"><button class="btn" value="back-pick" ${dis}>Back</button><button class="btn" value="skip" ${dis}>Skip, publish later</button><button class="btn pri" value="publish" ${dis}>${wiz.busy ? "Publishing…" : `Publish ${plural(on.length, "file")}`}</button></div>`;
+  } else if (wiz.step === "done" && wiz.p.project.is_view) {
+    html = `<p class="wz-step">All set</p><h2>${name} is synced</h2>
+      <div class="wz-how"><strong>${name} is read only</strong>
+        <ol><li>It shows files picked from other projects, and updates when people publish there.</li><li>Press Get latest in ${name} to bring the newest files to this computer.</li><li>Edits you make in this folder are not published. Discard puts the view's version back.</li></ol></div>
+      <div class="dlg-acts"><button class="btn" value="cancel">Close</button><button class="btn pri" value="open">Open ${name}</button></div>`;
   } else if (wiz.step === "done") {
     html = `<p class="wz-step">${wiz.published ? "Published" : "All set"}</p><h2>${wiz.published ? `Published change ${wiz.published}` : `${name} is synced`}</h2>
       ${wiz.published ? `<p class="note">Everyone on ${name} can now get your files.</p>` : wiz.files.length ? `<p class="note">Your files stay as they are, marked as new or edited, until you publish them.</p>` : ""}
@@ -197,7 +202,7 @@ async function wizAct(what) {
       wiz.on = new Set(wiz.files.map((f) => f.path));
       wiz.tree = buildTree(wiz.files);
       wiz.published = null;
-      wiz.step = wiz.files.length ? "ask" : "done";
+      wiz.step = wiz.files.length && !wiz.p.project.is_view ? "ask" : "done";
       return wizRender();
     } catch (e) {
       wiz.busy = false;

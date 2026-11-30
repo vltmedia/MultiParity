@@ -109,7 +109,7 @@ pub async fn create_project(State(s): State<AppState>, user: CurrentUser, Path(o
 /// empty; used by admin listings). `where_sql` filters alias `p`.
 pub fn summary_sql(where_sql: &str) -> String {
     format!(
-        "SELECT p.id, p.slug, p.name, p.archived_at IS NOT NULL AS archived, p.next_change - 1 AS head_change, p.checkpoints_on_server, p.auto_checkpoints, p.storage, p.storage_previous,
+        "SELECT p.id, p.slug, p.name, p.archived_at IS NOT NULL AS archived, p.is_view, p.next_change - 1 AS head_change, p.checkpoints_on_server, p.auto_checkpoints, p.storage, p.storage_previous,
            p.theme_light, p.theme_dark, o.theme_light AS o_theme_light, o.theme_dark AS o_theme_dark,
            cl.id AS cl_id, cl.name AS cl_name, pr.id AS pr_id, pr.name AS pr_name, pr.main_project_id AS pr_main,
            o.id AS o_id, o.slug AS o_slug, o.name AS o_name, o.created_at AS o_created_at,
@@ -158,7 +158,7 @@ pub fn summary_json(r: &PgRow) -> Value {
         "production": r.get::<Option<Uuid>,_>("pr_id").map(|id| json!({ "id": id, "name": r.get::<String,_>("pr_name"),
             "main_project_id": r.get::<Option<Uuid>,_>("pr_main") })),
         "is_main": r.get::<Option<Uuid>,_>("pr_main") == Some(r.get::<Uuid,_>("id")),
-        "archived": r.get::<bool,_>("archived"), "head_change": r.get::<i32,_>("head_change"),
+        "archived": r.get::<bool,_>("archived"), "is_view": r.get::<bool,_>("is_view"), "head_change": r.get::<i32,_>("head_change"),
         "size": r.get::<i64,_>("size"), "file_count": r.get::<i64,_>("file_count"),
         "claims": r.get::<i64,_>("claims"), "my_claims": r.get::<i64,_>("my_claims"),
         "branches": r.get::<i64,_>("branches"), "last_change": last,

@@ -97,6 +97,7 @@ pub async fn connect(api: &Api, root: &Path, opts: ConnectOptions<'_>) -> Result
         checkpoint_limit_mb: None,
         checkpoint_storage: None,
         project_checkpoint_storage: Some(opts.project.checkpoint_storage.clone()).filter(|s| !s.is_empty()),
+        project_is_view: opts.project.is_view,
     };
     let mut ws = Workspace { root: root.clone(), config, index: Default::default(), remote: remote_from(&tree) };
 

@@ -200,12 +200,17 @@ function renderWork() {
           <span>${st ? (all.length ? `${plural(all.length, "file")}${st.ignored ? `, ${st.ignored} ignored` : ""}` : "") : "Reading your folder…"}</span>
         </div>
         ${toolsHtml(all, vis, on)}
-        ${st && !all.length ? `<div class="empty"><b>Nothing to publish.</b>Edits, new files and deletions in ${esc(work.ws.root)} show up here by themselves.</div>` : ""}
+        ${st && !all.length ? (work.project.is_view ? `<div class="empty"><b>Nothing changed here.</b>Your copy of ${esc(work.project.name)} matches the server.</div>` : `<div class="empty"><b>Nothing to publish.</b>Edits, new files and deletions in ${esc(work.ws.root)} show up here by themselves.</div>`) : ""}
         ${all.length && !vis.length ? `<div class="empty"><b>No changes match.</b>Try another search, or <button class="link" data-w="reset-view">show everything</button>.</div>` : ""}
         <ul class="files">${vis.map(fileRow).join("")}</ul>
         ${all.length ? `<p class="note">Right-click a file for more: discard it, or leave it out of checkpoints.</p>` : ""}
       </section>
-      <aside class="publish" aria-label="Publish">
+      ${work.project.is_view ? `<aside class="publish" aria-label="Read only">
+        <h2>Read only</h2>
+        <p class="note">${esc(work.project.name)} is a view: it shows files picked from other projects and updates when people publish there. Nothing here can be published.</p>
+        <button class="btn" data-w="discard" ${!on.length || work.busy ? "disabled" : ""}>Discard…</button>
+        <p class="note">${all.length ? "Discard puts the view's version back. Get latest does the same for files that changed on the server." : "Get latest brings anything new."}</p>
+      </aside>` : `<aside class="publish" aria-label="Publish">
         <h2>Publish</h2>
         <p class="note">${!all.length ? "Nothing to send yet." : on.length ? `${plural(on.length, "file")} going to ${esc(work.ws.branch_name)}, ${human(bytes)} to send.${hiddenOn ? ` ${plural(hiddenOn, "ticked file")} ${hiddenOn === 1 ? "is" : "are"} hidden by your filters and still ${hiddenOn === 1 ? "goes" : "go"}.` : ""}` : "Nothing ticked. Tick the files you want to publish."}</p>
         <label class="sr" for="w-msg">Say what you changed</label>
@@ -217,9 +222,9 @@ function renderWork() {
           <button class="btn" data-w="discard" ${!on.length || work.busy ? "disabled" : ""}>Discard…</button>
         </div>
         <p class="note">Publishing sends the ticked files to everyone as one change and releases your claims on them. Unticked files stay as they are.</p>
-      </aside>
+      </aside>`}
     </div>
-    ${checkpointsHtml()}`}`;
+    ${work.project.is_view ? "" : checkpointsHtml()}`}`;
 
   const wq2 = $("#w-q");
   if (wq2 && wqFocused) { wq2.focus(); const at = wqPos ?? wq2.value.length; wq2.setSelectionRange(at, at); }

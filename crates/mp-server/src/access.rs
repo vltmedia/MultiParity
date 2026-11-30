@@ -24,6 +24,8 @@ pub struct ProjectAccess {
     pub level: Level,
     pub role: String,
     pub archived: bool,
+    /// A view: read-only, kept in step with other projects (see `views`).
+    pub is_view: bool,
     /// Where the project's file data is kept.
     pub storage: crate::chunks::ProjectStore,
 }
@@ -37,7 +39,7 @@ pub async fn org_role(state: &AppState, user: Uuid, org: Uuid) -> ApiResult<Opti
 }
 
 pub async fn project(state: &AppState, user: &CurrentUser, project: Uuid, need: Level) -> ApiResult<ProjectAccess> {
-    let row = sqlx::query("SELECT id, org_id, name, archived_at IS NOT NULL AS archived, storage, storage_previous FROM projects WHERE id = $1")
+    let row = sqlx::query("SELECT id, org_id, name, archived_at IS NOT NULL AS archived, is_view, storage, storage_previous FROM projects WHERE id = $1")
         .bind(project)
         .fetch_optional(&state.db)
         .await?
@@ -61,11 +63,16 @@ pub async fn project(state: &AppState, user: &CurrentUser, project: Uuid, need: 
             _ => "You can look at this project but not change it. Ask an admin for write access.",
         }));
     }
+    let is_view: bool = row.get("is_view");
+    if is_view && need == Level::Write {
+        let name: String = row.get("name");
+        return Err(ApiError::forbidden(format!("{name} is a view: it shows files from other projects and can't be changed here. Publish to the project the files come from.")));
+    }
     if archived && need >= Level::Write {
         return Err(ApiError::conflict("This project is archived. Restore it in Admin before changing it."));
     }
     let storage = crate::chunks::ProjectStore { current: row.get("storage"), previous: row.get("storage_previous") };
-    Ok(ProjectAccess { project_id: project, org_id, name: row.get("name"), level, role: role_name, archived, storage })
+    Ok(ProjectAccess { project_id: project, org_id, name: row.get("name"), level, role: role_name, archived, is_view, storage })
 }
 
 /// Require owner or admin of `org` (or server admin).

@@ -132,13 +132,14 @@ export default function ProjectLayout() {
             <div className="proj">
               <small>{[project.org.name, project.client?.name, project.production?.name].filter(Boolean).join(' › ')}</small>
               <strong className="el">{project.name}</strong>
+              {project.is_view && <span className="badge mute" style={{ alignSelf: 'flex-start' }} title="Files picked from other projects, kept up to date by the server. Nothing here can be changed.">View, read only</span>}
               {ws && ws.account_email !== me.email ? (
                 <span className="warn">Desktop app uses {ws.account_email}</span>
               ) : (
                 <span title={me.email}>As {me.name}</span>
               )}
             </div>
-            <div className="menu-wrap">
+            {!project.is_view && <div className="menu-wrap">
               <Menu
                 label={`Branch ${branch.name}. Switch branch`}
                 className="branch"
@@ -157,15 +158,19 @@ export default function ProjectLayout() {
                   </>
                 )}
               </Menu>
-            </div>
+            </div>}
           </div>
           <nav className="nav" aria-label="Views">
             <NavLink to={`today${q}`}>Today</NavLink>
             <NavLink to={`files${q}`}>Files<em>{project.file_count.toLocaleString()}</em></NavLink>
             <NavLink to={`history${q}`}>History</NavLink>
-            <NavLink to={`people${q}`}>People<em>{claims.length || ''}</em></NavLink>
-            <NavLink to={`drafts${q}`}>Drafts<em>{drafts.data?.length || ''}</em></NavLink>
-            <NavLink to={`branches${q}`}>Branches<em>{live.length}</em></NavLink>
+            {!project.is_view && (
+              <>
+                <NavLink to={`people${q}`}>People<em>{claims.length || ''}</em></NavLink>
+                <NavLink to={`drafts${q}`}>Drafts<em>{drafts.data?.length || ''}</em></NavLink>
+                <NavLink to={`branches${q}`}>Branches<em>{live.length}</em></NavLink>
+              </>
+            )}
           </nav>
           {working.length > 0 && (
             <div>

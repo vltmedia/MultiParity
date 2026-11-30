@@ -42,6 +42,8 @@ pub struct ProjectSummary {
     pub claims: i64,
     pub my_claims: i64,
     pub branches_list: Vec<Branch>,
+    /// A view: read-only, showing files the server picks from other projects.
+    pub is_view: bool,
     /// Where checkpoints are kept for this project: "server" or "local".
     pub checkpoint_storage: String,
     /// The project's setting: "auto", "server" or "local".

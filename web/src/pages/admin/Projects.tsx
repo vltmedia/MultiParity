@@ -8,6 +8,7 @@ import { Dialog, Empty, ErrorNote, Loading, Menu, Parity, useAction, useUi } fro
 import { AdminHead, useAdmin } from './AdminLayout';
 import ThemePicker from '../../components/ThemePicker';
 import ExportDialog from './ExportDialog';
+import ViewDialog from './ViewDialog';
 import { PlaceSelect, StructureDialog, placeBody, useStructures, type StructEdit } from './Structure';
 import { WhoDialog } from './Policies';
 import { DEFAULT_THEMES, themeById } from '../../lib/theme';
@@ -41,6 +42,8 @@ export default function AdminProjects() {
   const [sedit, setSedit] = useState<StructEdit | null>(null);
   const [who, setWho] = useState<ProjectSummary | null>(null);
   const [place, setPlace] = useState('');
+  // Making a view (true) or changing one.
+  const [vedit, setVedit] = useState<ProjectSummary | true | null>(null);
   const orgIds = scope ? [scope] : orgs.map((o) => o.id);
   const structures = useStructures(orgIds);
 
@@ -153,6 +156,7 @@ export default function AdminProjects() {
       <AdminHead title="Projects" sub={`Every project in ${scopeName}, by client and production, including archived ones.`}>
         <button className="btn sm" onClick={() => setSedit({ kind: 'new-client', org: scope || undefined })}>New client</button>
         <button className="btn sm" onClick={() => setSedit({ kind: 'new-production', org: scope || undefined })}>New production</button>
+        <button className="btn sm" onClick={() => setVedit(true)}>New view</button>
         <button className="btn pri sm" onClick={() => open({ kind: 'create' })}>New project</button>
       </AdminHead>
       <div className="view">
@@ -192,6 +196,7 @@ export default function AdminProjects() {
                   <td style={{ paddingLeft: 12 + depth * 22 }}>
                     {p.archived ? p.name : <Link className="rowlink" to={`/p/${p.id}`}>{p.name}</Link>}
                     {p.is_main && <span className="badge good" style={{ marginLeft: 8 }} title={`Listed first in ${p.production?.name}, and where opening it lands`}>Main</span>}
+                    {p.is_view && <span className="badge mute" style={{ marginLeft: 8 }} title="Read-only: shows files picked from other projects">View</span>}
                     {p.archived && <span className="badge mute" style={{ marginLeft: 8 }}>Archived</span>}
                   </td>
                   {orgIds.length > 1 && <td>{p.org.name}</td>}
@@ -206,7 +211,7 @@ export default function AdminProjects() {
                     </td>
                   )}
                   <td>
-                    <span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                    {p.is_view ? <span className="mute">Not used</span> : <span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
                       <select
                         className="select sm"
                         title={p.checkpoint_setting === 'auto' ? `Automatic: on the server once the project is 20 GB or larger, on each computer before that. Now ${KEPT[p.checkpoint_storage]}.` : undefined}
@@ -218,7 +223,7 @@ export default function AdminProjects() {
                         {KEEP.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
                       {p.auto_checkpoints && <span className="badge mute" title="Checkpoints are also taken automatically">Timed</span>}
-                    </span>
+                    </span>}
                   </td>
                   <td className="r">
                     <span className="row proj-acts">
@@ -233,6 +238,7 @@ export default function AdminProjects() {
                           );
                           return (
                             <>
+                              {p.is_view && item('What it shows…', 'eye', () => setVedit(p))}
                               {item('Rename…', 'pencil', () => open({ kind: 'rename', p }))}
                               {item('File under…', 'folder-input', () => setSedit({ kind: 'file', p }))}
                               {p.production && !p.is_main && !p.archived && item('Make main', 'star', () => makeMain(p), { disabled: busy === 'main:' + p.id })}
@@ -240,8 +246,8 @@ export default function AdminProjects() {
                               {orgs.length > 1 && item('Move to another organization…', 'building-2', () => open({ kind: 'move', p }))}
                               {isServerAdmin && locations.length > 1 && item('Change storage…', 'hard-drive', () => setStor(p))}
                               {item('Export…', 'download', () => setExp(p))}
-                              <hr />
-                              {item('Take checkpoints automatically', 'clock', () => automatic(p, !p.auto_checkpoints), { disabled: busy === 'auto:' + p.id, note: p.auto_checkpoints ? 'On' : 'Off' })}
+                              {!p.is_view && <hr />}
+                              {!p.is_view && item('Take checkpoints automatically', 'clock', () => automatic(p, !p.auto_checkpoints), { disabled: busy === 'auto:' + p.id, note: p.auto_checkpoints ? 'On' : 'Off' })}
                               <hr />
                               {p.archived
                                 ? item('Restore', 'rotate-ccw', () => restore(p), { disabled: busy === 'arch:' + p.id })
@@ -356,6 +362,17 @@ export default function AdminProjects() {
           structures={structures.data}
           onClose={() => setSedit(null)}
           onDone={() => { setSedit(null); list.reload(); structures.reload(); }}
+        />
+      )}
+      {vedit && (
+        <ViewDialog
+          view={vedit === true ? undefined : vedit}
+          orgs={scope ? orgs.filter((o) => o.id === scope) : orgs}
+          org={scope || undefined}
+          projects={list.data || []}
+          structures={structures.data}
+          onClose={() => setVedit(null)}
+          onDone={() => { setVedit(null); list.reload(); structures.reload(); }}
         />
       )}
       {exp && <ExportDialog p={exp} onClose={() => setExp(null)} onArchived={() => list.reload()} />}
