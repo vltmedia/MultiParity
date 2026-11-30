@@ -71,7 +71,7 @@ const LABEL_ICONS = [
   ["Show older changes", "history"], ["Space used", "hard-drive"],
   ["Export", "archive"], ["Plugins", "puzzle"], ["Look it up", "search"], ["Check for update", "refresh-cw"], ["Install", "download"], ["Update", "download"], ["Select all visible", "check-check"], ["Select all", "check-check"], ["Clear visible", "x"], ["Clear all", "x"], ["Show everything", "eye"],
   ["Projects", "folder-kanban"], ["Accounts", "user-round"], ["Files", "files"], ["History", "history"], ["Branches", "git-branch"], ["Drafts", "file-clock"],
-  ["All", "layers"], ["On this computer", "hard-drive"], ["Not on this computer", "cloud-download"], ["Edited", "pencil-line"], ["Remove from this computer", "trash-2"], ["Refresh", "refresh-cw"], ["Copy link", "copy"], ["Choose folders", "folder-open"],
+  ["All", "layers"], ["On this computer", "hard-drive"], ["Not on this computer", "cloud-download"], ["Edited", "pencil-line"], ["Remove from this computer", "trash-2"], ["Refresh", "refresh-cw"], ["Copy link", "copy"], ["Claimed by me", "lock"], ["Views", "eye"], ["Choose folders", "folder-open"],
 ];
 function iconForLabel(text) {
   for (const [label, name] of LABEL_ICONS) {
@@ -196,6 +196,34 @@ function renderHere() {
 }
 
 // ------------------------------------------------------------------ projects
+// Three ways to see them (cards, a compact tree, a space map), sorted and filtered, with every
+// account, organization and production folding away, and pinned projects on top. The choices
+// are remembered on this computer.
+
+const PREFS_KEY = "mp.projects";
+const prefs = (() => {
+  const base = { view: "cards", sort: "name", folded: [], pins: [] };
+  try { return { ...base, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") }; } catch (_) { return base; }
+})();
+const folded = new Set(prefs.folded);
+const pins = new Set(prefs.pins);
+function savePrefs() {
+  prefs.folded = [...folded];
+  prefs.pins = [...pins];
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (_) {}
+}
+/** While searching, everything that matches shows, folded or not. */
+const isFolded = (k) => !state.q.trim() && folded.has(k);
+
+const PROJECT_SORTS = {
+  name: () => 0,
+  changed: (a, b) => String(b.p.project.last_change?.created_at || "").localeCompare(String(a.p.project.last_change?.created_at || "")),
+  size: (a, b) => (b.p.project.size || 0) - (a.p.project.size || 0),
+  claims: (a, b) => (b.p.project.claims || 0) - (a.p.project.claims || 0),
+  here: (a, b) => Number(!!b.ws) - Number(!!a.ws),
+};
+const sortCmp = (a, b) => (PROJECT_SORTS[prefs.sort] || PROJECT_SORTS.name)(a, b) || a.p.project.name.localeCompare(b.p.project.name);
+const rowKey = (r) => `${r.g.account.id}:${r.p.project.id}`;
 
 function rows() {
   const q = state.q.trim().toLowerCase();
@@ -210,10 +238,69 @@ function rows() {
       if (state.filter === "here" && !ws) continue;
       if (state.filter === "not" && ws) continue;
       if (state.filter === "mine" && !(p.project.my_claims > 0 || unpublished > 0)) continue;
+      if (state.filter === "claimed" && !(p.project.my_claims > 0)) continue;
+      if (state.filter === "views" && !p.project.is_view) continue;
       out.push({ g, p, ws, st, unpublished });
     }
   }
   return out;
+}
+
+/** Projects grouped by account and organization, each split into production bands. */
+function grouped(list) {
+  const groups = new Map();
+  for (const r of list) {
+    const key = `g:${r.g.account.id}|${r.p.project.org.id}`;
+    if (!groups.has(key)) groups.set(key, { key, r, items: [] });
+    groups.get(key).items.push(r);
+  }
+  return [...groups.values()].map((gr) => ({ ...gr, bands: bandsOf(gr.items).map((b) => ({ ...b, fold: `${gr.key}|${b.key || "all"}` })) }));
+}
+
+function totalsOf(items) {
+  let size = 0, local = 0, here = 0;
+  for (const r of items) { size += r.p.project.size || 0; if (r.ws) { here++; local += r.ws.local_bytes; } }
+  return `${plural(items.length, "project")} · ${human(size)}${here ? ` · ${human(local)} here` : ""}`;
+}
+
+function foldBtn(key, label) {
+  const shut = isFolded(key);
+  return `<button class="fold" type="button" data-fold="${esc(key)}" aria-expanded="${!shut}">${icon(shut ? "chevron-right" : "chevron-down")}${label}</button>`;
+}
+
+function groupHead(gr) {
+  const a = gr.r.g.account;
+  return `<h2>${foldBtn(gr.key, `<b>${esc(gr.r.p.project.org.name)}</b>`)}<span>${esc(a.label || a.email)} · ${esc(a.server.replace(/^https?:\/\//, ""))}</span><em>${totalsOf(gr.items)}</em></h2>`;
+}
+
+function bandHead(band) {
+  const c = band.client ? `<span class="b-client">${icon("briefcase")}${esc(band.client)}</span>` : "";
+  const pr = band.production ? `<span class="b-prod">${icon("clapperboard")}${esc(band.production)}</span>` : "";
+  const away = band.prodId ? allInProduction(band.accountId, band.prodId).filter((x) => !x.workspaces[0]).length : 0;
+  const act = band.prodId
+    ? (away ? `<button class="btn sm b-sync" data-pact="sync-prod" data-account="${esc(band.accountId)}" data-prod="${esc(band.prodId)}">Sync production…</button>` : `<span class="b-all">All on this computer</span>`)
+    : "";
+  const label = `${c}${c && pr ? `<span class="b-sep">›</span>` : ""}${pr}${!c && !pr ? `<span class="b-other">Other projects</span>` : ""}`;
+  return `<div class="band">${foldBtn(band.fold, label)}<em>${totalsOf(band.items)}</em>${act}</div>`;
+}
+
+/** Every fold key on screen now, for Expand all / Collapse all. */
+function foldKeys(list) {
+  const keys = [];
+  for (const gr of grouped(list.filter((r) => !pins.has(rowKey(r))))) { keys.push(gr.key); for (const b of gr.bands) if (b.key) keys.push(b.fold); }
+  if (list.some((r) => pins.has(rowKey(r)))) keys.push("pinned");
+  return keys;
+}
+
+function renderTools(all) {
+  document.querySelectorAll("#pview button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === prefs.view)));
+  $("#psort").value = prefs.sort;
+  const keys = foldKeys(all);
+  const anyOpen = keys.some((k) => !folded.has(k));
+  const fb = $("#pfold");
+  fb.hidden = prefs.view === "map" || !keys.length;
+  fb.dataset.to = anyOpen ? "fold" : "open";
+  fb.innerHTML = `${icon(anyOpen ? "chevrons-down-up" : "chevrons-up-down")}${anyOpen ? "Collapse all" : "Expand all"}`;
 }
 
 function renderProjects() {
@@ -222,6 +309,7 @@ function renderProjects() {
   let local = 0, total = 0, here = 0;
   for (const g of state.groups) for (const p of g.projects) { const w = p.workspaces[0]; if (w) { here++; local += w.local_bytes; total += w.total_bytes; } }
   $("#totals").innerHTML = here ? `<strong>${human(local)}</strong>on this computer, from ${here} project${here > 1 ? "s" : ""}` : `<strong>Nothing yet</strong>Turn on a project to sync it here`;
+  renderTools(all);
   if (!state.accounts.length) {
     list.innerHTML = `<div class="empty"><b>Add an account to see your projects.</b>Sign in under Accounts with your studio's server address.</div>`;
     return;
@@ -230,34 +318,34 @@ function renderProjects() {
     list.innerHTML = `<div class="empty"><b>No projects match.</b>Try another filter, or ask an admin to add you to a project.</div>`;
     return;
   }
-  // Group by account, then organization.
-  const groups = new Map();
-  for (const r of all) {
-    const key = `${r.g.account.id}|${r.p.project.org.id}`;
-    if (!groups.has(key)) groups.set(key, { r, items: [] });
-    groups.get(key).items.push(r);
-  }
+  const errs = state.groups.filter((g) => g.error).map((g) => `<p class="acct-err">${esc(g.account.email)}: ${esc(g.error)}</p>`).join("");
+  if (prefs.view === "map") { list.innerHTML = spaceMapHtml(all) + errs; return; }
+  const tree = prefs.view === "tree";
+  const row = (r, ctx) => (tree ? treeRow(r, ctx) : projectRow(r, ctx));
+  const pinned = all.filter((r) => pins.has(rowKey(r))).sort(sortCmp);
+  const rest = all.filter((r) => !pins.has(rowKey(r)));
   let html = "";
-  for (const { r, items } of groups.values()) {
-    const a = r.g.account;
-    html += `<section class="group"><h2><b>${esc(r.p.project.org.name)}</b>${esc(a.label || a.email)} · ${esc(a.server.replace(/^https?:\/\//, ""))}</h2>`;
-    for (const band of bandsOf(items)) {
-      if (band.key) {
-        const c = band.client ? `<span class="b-client">${icon("briefcase")}${esc(band.client)}</span>` : "";
-        const pr = band.production ? `<span class="b-prod">${icon("clapperboard")}${esc(band.production)}</span>` : "";
-        const away = band.prodId ? allInProduction(band.accountId, band.prodId).filter((x) => !x.workspaces[0]).length : 0;
-        const act = band.prodId
-          ? (away ? `<button class="btn sm b-sync" data-pact="sync-prod" data-account="${esc(band.accountId)}" data-prod="${esc(band.prodId)}">Sync production…</button>` : `<span class="b-all">All on this computer</span>`)
-          : "";
-        html += `<div class="band">${c}${c && pr ? `<span class="b-sep">›</span>` : ""}${pr}${!c && !pr ? `<span class="b-other">Other projects</span>` : ""}${act}</div>`;
+  if (pinned.length) {
+    html += `<section class="group pinned"><h2>${foldBtn("pinned", `${icon("pin")}<b>Pinned</b>`)}<em>${totalsOf(pinned)}</em></h2>`;
+    if (!isFolded("pinned")) html += wrap(tree, pinned.map((r) => row(r, { pinned: true, depth: 0 })).join(""));
+    html += `</section>`;
+  }
+  for (const gr of grouped(rest)) {
+    html += `<section class="group">${groupHead(gr)}`;
+    if (!isFolded(gr.key)) {
+      let inner = "";
+      for (const band of gr.bands) {
+        if (band.key) inner += tree ? `<div class="tband">${bandHead(band)}</div>` : bandHead(band);
+        if (!band.key || !isFolded(band.fold)) inner += band.items.map((r) => row(r, { depth: band.key ? 1 : 0 })).join("");
       }
-      for (const it of band.items) html += projectRow(it);
+      html += wrap(tree, inner);
     }
     html += `</section>`;
   }
-  for (const g of state.groups) if (g.error) html += `<p class="acct-err">${esc(g.account.email)}: ${esc(g.error)}</p>`;
-  list.innerHTML = html;
+  list.innerHTML = html + errs;
 }
+
+const wrap = (tree, inner) => (tree ? `<div class="ptree">${inner}</div>` : inner);
 
 /** Projects in bands by client and production (main project first), unfiled ones last.
  *  With nothing filed there is one band and no headings. */
@@ -270,30 +358,106 @@ function bandsOf(items) {
     m.get(key).items.push(it);
   }
   const bands = [...m.values()];
-  for (const b of bands) b.items.sort((x, y) => Number(!!y.p.project.is_main) - Number(!!x.p.project.is_main) || x.p.project.name.localeCompare(y.p.project.name));
+  for (const b of bands) b.items.sort((x, y) => Number(!!y.p.project.is_main) - Number(!!x.p.project.is_main) || sortCmp(x, y));
   bands.sort((a, b) => Number(!a.key) - Number(!b.key) || (a.client || "\uffff").localeCompare(b.client || "\uffff") || (a.production || "").localeCompare(b.production || ""));
   if (bands.length === 1 && !bands[0].key) return bands;
   return bands.map((b) => (b.key ? b : { ...b, key: "other" }));
 }
 
-function projectRow({ g, p, ws, st, unpublished }) {
-  const key = `${g.account.id}:${p.project.id}`;
-  const open = state.open === key;
-  const pct = ws && ws.total_bytes ? Math.round((ws.local_bytes / ws.total_bytes) * 100) : 0;
-  const chips = [
+function chipsOf({ p, st, unpublished }) {
+  return [
     st && st.behind ? `<span class="chip newer">${st.behind} newer</span>` : "",
     unpublished ? `<span class="chip mine">${unpublished} unpublished</span>` : "",
     p.project.claims ? `<span class="chip claims">${icon("lock")}${p.project.claims} claimed</span>` : "",
+    p.project.is_view ? `<span class="chip view">${icon("eye")}View</span>` : "",
   ].join("");
+}
+
+function pinBtn(key, name) {
+  const on = pins.has(key);
+  return `<button class="pinbtn ${on ? "on" : ""}" type="button" data-act="pin" aria-pressed="${on}" title="${on ? "Unpin" : "Pin to the top"}" aria-label="${on ? "Unpin" : "Pin"} ${esc(name)}">${icon(on ? "pin-off" : "pin")}</button>`;
+}
+
+/** Where a pinned project comes from, shown since it sits outside its group. */
+const whereOf = (p, g) => [p.project.org.name, p.project.production?.name].filter(Boolean).join(" › ") + ` · ${hostOfServer(g.account.server)}`;
+const hostOfServer = (s) => String(s).replace(/^https?:\/\//, "").replace(/\/+$/, "");
+
+/** The compact tree's line for a project; opens into the same detail as a card. */
+function treeRow(r, ctx = {}) {
+  const { g, p, ws } = r;
+  const key = rowKey(r);
+  const open = state.open === key;
+  const here = !ws ? `<span class="mute">Not here</span>` : ws.total_bytes && ws.local_bytes < ws.total_bytes ? `${human(ws.local_bytes)} here` : `<span class="okc">All here</span>`;
+  return `<article class="proj trow ${open ? "open" : ""}" data-key="${esc(key)}" style="--d:${ctx.depth || 0}">
+    <div class="row" data-act="toggle" tabindex="0" role="button" aria-expanded="${open}">
+      <div class="tname">${icon(open ? "chevron-down" : "chevron-right")}${icon(p.project.is_view ? "eye" : "folder")}<strong>${esc(p.project.name)}</strong>${pinBtn(key, p.project.name)}
+        ${ctx.pinned ? `<small>${esc(whereOf(p, g))}</small>` : ""}<span class="chips">${chipsOf(r)}</span></div>
+      <div class="tcol">${human(p.project.size)}</div>
+      <div class="tcol">${here}</div>
+      <label class="switch" data-act="switch"><span role="switch" tabindex="0" aria-checked="${!!ws}" aria-label="Sync ${esc(p.project.name)} to this computer"></span></label>
+    </div>
+    ${open ? detail(g, p, ws) : ""}
+  </article>`;
+}
+
+function projectRow(r, ctx = {}) {
+  const { g, p, ws } = r;
+  const key = rowKey(r);
+  const open = state.open === key;
+  const pct = ws && ws.total_bytes ? Math.round((ws.local_bytes / ws.total_bytes) * 100) : 0;
+  const chips = chipsOf(r);
   return `<article class="proj ${open ? "open" : ""}" data-key="${esc(key)}">
     <div class="row" data-act="toggle" tabindex="0" role="button" aria-expanded="${open}">
-      <div><strong>${esc(p.project.name)}${p.project.is_main ? ` <span class="chip main" title="The main project of ${esc(p.project.production?.name || "")}">Main</span>` : ""}</strong><small>Change ${p.project.head_change} · ${p.project.file_count} files · ${human(p.project.size)}</small></div>
+      <div><strong>${esc(p.project.name)}${p.project.is_main ? ` <span class="chip main" title="The main project of ${esc(p.project.production?.name || "")}">Main</span>` : ""}${pinBtn(key, p.project.name)}</strong><small>${ctx.pinned ? `${esc(whereOf(p, g))} · ` : ""}Change ${p.project.head_change} · ${p.project.file_count} files · ${human(p.project.size)}</small></div>
       <div class="meter">${ws ? `<span>${human(ws.local_bytes)} of ${human(ws.total_bytes)} here</span><i><b style="width:${pct}%"></b></i>` : `<span>Not on this computer</span>`}</div>
       <div class="chips">${chips}</div>
       <label class="switch" data-act="switch"><span>${ws ? "Enabled" : "Disabled"}</span><span role="switch" tabindex="0" aria-checked="${!!ws}" aria-label="Sync ${esc(p.project.name)} to this computer"></span></label>
     </div>
     ${open ? detail(g, p, ws) : ""}
   </article>`;
+}
+
+/** Projects as blocks sized by what they hold on the server, in frames per organization. The
+ *  part on this computer fills each block from the bottom. Clicking one opens it below. */
+function spaceMapHtml(all) {
+  const root = { name: "", path: "", size: 0, kids: new Map() };
+  let empty = 0, here = 0, away = 0;
+  for (const gr of grouped(all)) {
+    const node = { name: gr.r.p.project.org.name, path: gr.key, size: 0, kids: new Map() };
+    for (const r of gr.items) {
+      const s = r.p.project.size || 0;
+      if (!s) { empty++; continue; }
+      node.kids.set(rowKey(r), { name: r.p.project.name, path: rowKey(r), size: s, r });
+      node.size += s;
+      if (r.ws) here += r.ws.local_bytes; else away += s;
+    }
+    if (node.size) { root.kids.set(gr.key, node); root.size += node.size; }
+  }
+  if (!root.size) return `<div class="empty"><b>Nothing to measure.</b>These projects have no files yet.</div>`;
+  const pct = (v, t) => `${((v / t) * 100).toFixed(3)}%`;
+  // Projects too small to read or click on the map are listed under it too.
+  const small = [];
+  const laid = tmLayout(root);
+  const onMap = new Set(laid.filter((b) => b.node.r).map((b) => b.node.r));
+  for (const gr of root.kids.values()) for (const k of gr.kids.values()) if (!onMap.has(k.r)) small.push(k.r);
+  const blocks = laid.map((b) => {
+    const style = `left:${pct(b.x, TM_W)};top:${pct(b.y, TM_H)};width:${pct(b.w, TM_W)};height:${pct(b.h, TM_H)}`;
+    if (b.kind === "folder") return `<div class="tm-dir d${Math.min(b.depth, 3)}" style="${style}" title="${esc(b.node.name)} · ${human(b.node.size)}">${b.label ? `<span>${icon("building-2")}${esc(b.node.name)} <i>${human(b.node.size)}</i></span>` : ""}</div>`;
+    if (b.kind === "more") return `<div class="tm-file more" style="${style}" title="${b.node.more} smaller projects · ${human(b.node.size)}"></div>`;
+    if (b.w < 40 || b.h < 24) small.push(b.node.r);
+    const r = b.node.r;
+    const key = rowKey(r);
+    const share = r.ws && r.ws.total_bytes ? Math.min(100, Math.round((r.ws.local_bytes / r.ws.total_bytes) * 100)) : 0;
+    const where = r.ws ? `${human(r.ws.local_bytes)} here` : "not on this computer";
+    const big = b.w > 120 && b.h > 40;
+    return `<div class="tm-proj ${r.ws ? "here" : ""} ${state.open === key ? "sel" : ""}" style="${style}" data-mapkey="${esc(key)}" role="button" tabindex="0"
+      title="${esc(r.p.project.name)} · ${human(b.node.size)} · ${where}" aria-label="${esc(r.p.project.name)}, ${human(b.node.size)}, ${where}"><b style="height:${share}%"></b>${big ? `<span>${esc(r.p.project.name)}<i>${human(b.node.size)} · ${r.ws ? `${share}% here` : "not here"}</i></span>` : ""}</div>`;
+  }).join("");
+  const sel = all.find((r) => rowKey(r) === state.open);
+  return `<div class="pmap"><div class="tmap" role="group" aria-label="Space map of your projects">${blocks}</div>
+    <ul class="tm-legend"><li><i class="here"></i>On this computer <b>${human(here)}</b></li><li><i></i>Not on this computer <b>${human(away)}</b></li>${empty ? `<li>${plural(empty, "empty project")} not shown</li>` : ""}</ul>
+    ${small.length ? `<div class="tm-small"><span>Too small to see:</span>${small.sort(sortCmp).map((r) => `<button type="button" class="${r.ws ? "here" : ""} ${state.open === rowKey(r) ? "sel" : ""}" data-mapkey="${esc(rowKey(r))}">${esc(r.p.project.name)} <i>${human(r.p.project.size)}</i></button>`).join("")}</div>` : ""}
+    ${sel ? projectRow(sel, { pinned: true }) : `<p class="note">Click a project to see it here: sync it, choose its folders, or remove it to free space.</p>`}</div>`;
 }
 
 function detail(g, p, ws) {
@@ -409,6 +573,11 @@ async function onAction(act, key, el) {
   const r = findRow(key);
   if (!r) return;
   const { g, p, ws } = r;
+  if (act === "pin") {
+    pins.has(key) ? pins.delete(key) : pins.add(key);
+    savePrefs();
+    return renderProjects();
+  }
   if (act === "toggle") {
     state.open = state.open === key ? null : key;
     renderProjects();
@@ -741,6 +910,24 @@ $("#filters").addEventListener("click", (e) => {
   renderProjects();
 });
 $("#q").addEventListener("input", (e) => { state.q = e.target.value; renderProjects(); });
+$("#pview").innerHTML = [["cards", "layout-list", "Cards"], ["tree", "list-tree", "Tree"], ["map", "layout-dashboard", "Space map"]]
+  .map(([v, ic, label]) => `<button type="button" role="radio" data-v="${v}" title="${label}" aria-checked="false">${icon(ic)}<span class="sr">${label}</span></button>`).join("");
+$("#pview").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-v]");
+  if (!b) return;
+  prefs.view = b.dataset.v;
+  savePrefs();
+  renderProjects();
+  const open = state.open && findRow(state.open);
+  if (open && open.ws) loadTree(open.ws);
+});
+$("#psort").addEventListener("change", (e) => { prefs.sort = e.target.value; savePrefs(); renderProjects(); });
+$("#pfold").addEventListener("click", (e) => {
+  const keys = foldKeys(rows());
+  if (e.currentTarget.dataset.to === "fold") keys.forEach((k) => folded.add(k)); else keys.forEach((k) => folded.delete(k));
+  savePrefs();
+  renderProjects();
+});
 $("#refresh").addEventListener("click", async (e) => {
   const b = e.currentTarget;
   if (b.disabled) return;
@@ -772,6 +959,15 @@ $("#list").addEventListener("click", (e) => {
   }
   const pa = e.target.closest("[data-pact]");
   if (pa) { e.stopPropagation(); return productionDialog(pa.dataset.account, pa.dataset.prod); }
+  const fold = e.target.closest("[data-fold]");
+  if (fold) {
+    const k = fold.dataset.fold;
+    folded.has(k) ? folded.delete(k) : folded.add(k);
+    savePrefs();
+    return renderProjects();
+  }
+  const tile = e.target.closest("[data-mapkey]");
+  if (tile) return onAction("toggle", tile.dataset.mapkey, tile);
   const el = e.target.closest("[data-act]");
   if (!el) return;
   e.stopPropagation();
@@ -779,6 +975,10 @@ $("#list").addEventListener("click", (e) => {
   onAction(el.dataset.act, key, el);
 });
 $("#list").addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-mapkey]")) {
+    e.preventDefault();
+    return onAction("toggle", e.target.dataset.mapkey, e.target);
+  }
   if ((e.key === "Enter" || e.key === " ") && e.target.matches('[data-act="toggle"], [role=switch]')) {
     e.preventDefault();
     const act = e.target.matches("[role=switch]") ? "switch" : "toggle";

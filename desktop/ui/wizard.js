@@ -75,7 +75,7 @@ function wizRender() {
     html = `<p class="wz-step">Publishing, 1 of 2</p><h2>Tick what to publish</h2>
       <p class="note">Next, choose the files and folders to send to everyone. Untick anything that should stay on this computer only, like renders or caches.</p>
       <div class="wsel wz-sel"><span>${n} of ${wiz.files.length} ticked</span><button type="button" class="link" data-wz="all">Select all</button><button type="button" class="link" data-wz="none">Clear all</button></div>
-      <div class="wz-tree" role="tree">${treeHtml(wiz.tree, 0)}</div>
+      <div class="wz-tree" role="tree">${wzTreeHtml(wiz.tree, 0)}</div>
       <div class="dlg-acts"><button class="btn" value="skip">Skip, publish later</button><button class="btn pri" value="to-msg" ${n ? "" : "disabled"}>Next</button></div>`;
   } else if (wiz.step === "message") {
     const on = wiz.files.filter((f) => wiz.on.has(f.path));
@@ -125,10 +125,10 @@ function buildTree(files) {
   return root;
 }
 
-function treeHtml(n, depth) {
+function wzTreeHtml(n, depth) {
   const dirs = [...n.dirs.values()].sort((a, b) => a.name.localeCompare(b.name));
   const files = [...n.files].sort((a, b) => a.path.localeCompare(b.path));
-  return `<ul>${dirs.map((d) => `<li role="treeitem"><details ${depth === 0 && dirs.length + files.length < 12 ? "open" : ""}><summary><input type="checkbox" data-dir="${esc(d.path)}" aria-label="Publish the ${esc(d.name)} folder">${icon("folder")}<strong>${esc(d.name)}</strong><small>${plural(d.all.length, "file")}</small></summary>${treeHtml(d, depth + 1)}</details></li>`).join("")}
+  return `<ul>${dirs.map((d) => `<li role="treeitem"><details ${depth === 0 && dirs.length + files.length < 12 ? "open" : ""}><summary><input type="checkbox" data-dir="${esc(d.path)}" aria-label="Publish the ${esc(d.name)} folder">${icon("folder")}<strong>${esc(d.name)}</strong><small>${plural(d.all.length, "file")}</small></summary>${wzTreeHtml(d, depth + 1)}</details></li>`).join("")}
     ${files.map((f) => `<li role="treeitem" class="wz-file"><label><input type="checkbox" data-file="${esc(f.path)}">${icon(kindIcon(f.path))}<span>${esc(baseName(f.path))}</span><small>${f.kind === "edited" ? "Edited · " : ""}${human(f.size)}</small></label></li>`).join("")}</ul>`;
 }
 

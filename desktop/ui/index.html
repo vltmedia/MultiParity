@@ -44,11 +44,28 @@
           <button class="btn" id="refresh" type="button" title="Load the project list again from every server">Refresh</button>
         </div>
       </header>
-      <div class="filters" id="filters" role="toolbar" aria-label="Filter projects">
-        <button data-f="all" aria-pressed="true" title="All projects"><span class="sr">All projects</span></button>
-        <button data-f="here" aria-pressed="false" title="On this computer"><span class="sr">On this computer</span></button>
-        <button data-f="not" aria-pressed="false" title="Not on this computer"><span class="sr">Not on this computer</span></button>
-        <button data-f="mine" aria-pressed="false" title="Edited: unpublished changes or claims of yours"><span class="sr">Edited</span></button>
+      <div class="pbar">
+        <div class="filters" id="filters" role="toolbar" aria-label="Filter projects">
+          <button data-f="all" aria-pressed="true" title="All projects"><span class="sr">All projects</span></button>
+          <button data-f="here" aria-pressed="false" title="On this computer"><span class="sr">On this computer</span></button>
+          <button data-f="not" aria-pressed="false" title="Not on this computer"><span class="sr">Not on this computer</span></button>
+          <button data-f="mine" aria-pressed="false" title="Edited: unpublished changes or claims of yours"><span class="sr">Edited</span></button>
+          <button data-f="claimed" aria-pressed="false" title="Claimed by me"><span class="sr">Claimed by me</span></button>
+          <button data-f="views" aria-pressed="false" title="Views: read-only projects of picked files"><span class="sr">Views</span></button>
+        </div>
+        <div class="ptools">
+          <label class="psort"><span>Sort</span>
+            <select id="psort">
+              <option value="name">Name</option>
+              <option value="changed">Recently changed</option>
+              <option value="size">Size</option>
+              <option value="claims">Most claimed</option>
+              <option value="here">On this computer first</option>
+            </select>
+          </label>
+          <button class="btn sm" id="pfold" type="button" data-noicon>Collapse all</button>
+          <div class="seg" id="pview" role="radiogroup" aria-label="Show projects as"></div>
+        </div>
       </div>
       <div id="list"></div>
     </section>

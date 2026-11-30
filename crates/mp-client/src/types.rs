@@ -59,6 +59,9 @@ pub struct ProjectSummary {
     pub production: Option<serde_json::Value>,
     /// The main project of its production: listed first.
     pub is_main: bool,
+    /// The newest change ({number, message, created_at, author}); passed through to the desktop
+    /// app for sorting by recent changes.
+    pub last_change: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

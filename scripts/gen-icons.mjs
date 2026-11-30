@@ -27,6 +27,7 @@ const NAMES = [
   // states and actions
   'pencil', 'pencil-line', 'plus', 'minus', 'lock', 'lock-open', 'hand', 'bell', 'trash-2', 'x', 'check', 'check-check', 'circle-check',
   'circle-alert', 'triangle-alert', 'info', 'search', 'tag', 'tags', 'eye', 'sparkles', 'wrench', 'scroll-text', 'layout-dashboard',
+  'pin', 'pin-off', 'list-tree', 'layout-list', 'arrow-down-up', 'chevrons-down-up', 'chevrons-up-down',
   // navigation
   'arrow-left', 'arrow-right', 'chevron-right', 'chevron-down', 'ellipsis', 'sun', 'moon', 'monitor',
 ];
