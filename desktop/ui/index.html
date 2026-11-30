@@ -39,7 +39,10 @@
           <h1>Projects</h1>
           <p id="sub">Everything you can reach, from every account and organization.</p>
         </div>
-        <label class="search"><span class="sr">Search projects</span><input id="q" type="search" placeholder="Search projects and organizations"></label>
+        <div class="head-acts">
+          <label class="search"><span class="sr">Search projects</span><input id="q" type="search" placeholder="Search projects and organizations"></label>
+          <button class="btn" id="refresh" type="button" title="Load the project list again from every server">Refresh</button>
+        </div>
       </header>
       <div class="filters" id="filters" role="toolbar" aria-label="Filter projects">
         <button data-f="all" aria-pressed="true" title="All projects"><span class="sr">All projects</span></button>
@@ -89,6 +92,7 @@
 </div>
 
 <dialog id="dlg"><form method="dialog" id="dlg-body"></form></dialog>
+<dialog id="dlg2" aria-labelledby="dlg2-h"><form method="dialog" id="dlg2-body"></form></dialog>
 <ul class="ctx" id="ctx" role="menu" hidden></ul>
 <div class="pdock" id="pdock" aria-live="polite" aria-label="Work in progress" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>

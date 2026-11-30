@@ -12,6 +12,7 @@ pub mod events;
 pub mod export;
 pub mod limits;
 pub mod models;
+pub mod moves;
 pub mod routes;
 pub mod store;
 pub mod thumbs;

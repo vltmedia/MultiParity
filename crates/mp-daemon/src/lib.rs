@@ -307,6 +307,7 @@ pub async fn run(listen: &str, interval: u64) -> Result<()> {
         .route("/local/notifications/settings", get(notify_settings).put(set_notify_settings))
         .route("/local/behind", get(behind))
         .route("/local/connect", post(connect))
+        .route("/local/remote-folders", get(remote_folders))
         .route("/local/plugins", get(plugins_list))
         .route("/local/plugins/preview", post(plugin_preview))
         .route("/local/plugins/install", post(plugin_install))
@@ -821,6 +822,28 @@ async fn connect(State(s): State<DState>, Json(b): Json<ConnectBody>) -> DResult
         s.tracked(&format!("connect:{}", project.id), "connect", ops::connect(&api, &folder, opts)).await?
     };
     Ok(Json(json!({ "report": report, "workspace": ws.as_ref().map(ws_json) })))
+}
+
+#[derive(Deserialize)]
+struct RemoteFoldersQuery {
+    account_id: String,
+    project_id: String,
+    branch: Option<String>,
+}
+
+/// A project's folders and their sizes before it is synced, to choose which to download.
+async fn remote_folders(Query(q): Query<RemoteFoldersQuery>) -> DResult<Json<Value>> {
+    let accounts = Accounts::load()?;
+    let a = accounts.by_id(&q.account_id).map_err(|e| DErr(StatusCode::NOT_FOUND, e.to_string()))?;
+    let api = mp_client::Api::for_account(a);
+    let project = api.project(&q.project_id).await?;
+    let branch = match &q.branch {
+        Some(k) => project.branches_list.iter().find(|x| &x.id == k || x.name.eq_ignore_ascii_case(k)).cloned(),
+        None => project.branches_list.iter().find(|x| x.parent_id.is_none()).cloned(),
+    }
+    .ok_or_else(|| DErr(StatusCode::NOT_FOUND, "That branch was not found.".into()))?;
+    let tree = ops::remote_folder_tree(&api, &project, &branch.id).await?;
+    Ok(Json(serde_json::to_value(tree).unwrap_or_default()))
 }
 
 #[derive(Deserialize)]

@@ -126,14 +126,14 @@ pub async fn list_changes(State(s): State<AppState>, user: CurrentUser, Path(p):
 pub async fn get_change(State(s): State<AppState>, user: CurrentUser, Path((p, n)): Path<(Uuid, i32)>) -> ApiResult<Json<Value>> {
     access::project(&s, &user, p, Level::Read).await?;
     let change = load_change(&s.db, p, n).await?;
-    let files: Vec<Value> = sqlx::query("SELECT path, op, size, file_hash FROM change_files WHERE project_id = $1 AND change_number = $2 ORDER BY path")
+    let files: Vec<Value> = sqlx::query("SELECT path, op, size, file_hash, moved_from, moved_to FROM change_files WHERE project_id = $1 AND change_number = $2 ORDER BY path")
         .bind(p)
         .bind(n)
         .fetch_all(&s.db)
         .await?
         .iter()
         .map(|r| json!({ "path": r.get::<String,_>("path"), "op": r.get::<String,_>("op"), "size": r.get::<i64,_>("size"),
-                         "file_hash": r.get::<Option<String>,_>("file_hash") }))
+                         "file_hash": r.get::<Option<String>,_>("file_hash"), "moved_from": r.get::<Option<String>,_>("moved_from"), "moved_to": r.get::<Option<String>,_>("moved_to") }))
         .collect();
     let mut v = serde_json::to_value(change).unwrap_or_default();
     v["files"] = json!(files);
@@ -202,20 +202,33 @@ pub async fn versions(State(s): State<AppState>, user: CurrentUser, Path(p): Pat
         .fetch_optional(&s.db)
         .await?
         .flatten();
-    let rows = sqlx::query(
-        "SELECT cf.change_number, cf.op, cf.size, cf.file_hash, cf.manifest_hash, c.message, c.created_at, c.kind, c.branch_id, b.name AS branch_name,
-                u.id AS u_id, u.name AS u_name, u.email AS u_email
-         FROM change_files cf
-         JOIN changes c ON c.project_id = cf.project_id AND c.number = cf.change_number
-         JOIN branches b ON b.id = c.branch_id
-         LEFT JOIN users u ON u.id = c.author_id
-         WHERE cf.project_id = $1 AND cf.path = $2
-         ORDER BY cf.change_number DESC LIMIT 500",
-    )
-    .bind(p)
-    .bind(&path)
-    .fetch_all(&s.db)
-    .await?;
+    // The file's earlier names and places, so its history goes back through moves and renames.
+    let mut conn = s.db.acquire().await?;
+    let lineage = crate::moves::lineage(&mut conn, p, &path).await?;
+    drop(conn);
+    let mut rows = Vec::new();
+    for (at, before) in &lineage {
+        let part = sqlx::query(
+            "SELECT cf.path, cf.change_number, cf.op, cf.size, cf.file_hash, cf.manifest_hash, cf.moved_from, cf.moved_to, c.message, c.created_at, c.kind, c.branch_id, b.name AS branch_name,
+                    u.id AS u_id, u.name AS u_name, u.email AS u_email
+             FROM change_files cf
+             JOIN changes c ON c.project_id = cf.project_id AND c.number = cf.change_number
+             JOIN branches b ON b.id = c.branch_id
+             LEFT JOIN users u ON u.id = c.author_id
+             WHERE cf.project_id = $1 AND cf.path = $2 AND cf.change_number < $3
+             ORDER BY cf.change_number DESC LIMIT 500",
+        )
+        .bind(p)
+        .bind(at)
+        .bind(before)
+        .fetch_all(&s.db)
+        .await?;
+        // On an earlier path, its deletion by the move itself is not a version of its own.
+        rows.extend(part.into_iter().filter(|r| at == &path || r.get::<Option<String>, _>("moved_to").is_none()));
+    }
+    rows.sort_by_key(|r| std::cmp::Reverse(r.get::<i32, _>("change_number")));
+    rows.dedup_by_key(|r| r.get::<i32, _>("change_number"));
+    rows.truncate(500);
     let mut marked = false;
     let list: Vec<Value> = rows
         .iter()
@@ -229,6 +242,7 @@ pub async fn versions(State(s): State<AppState>, user: CurrentUser, Path(p): Pat
                 "file_hash": hash, "manifest_hash": r.get::<Option<String>,_>("manifest_hash"), "message": r.get::<String,_>("message"), "created_at": r.get::<DateTime<Utc>,_>("created_at"),
                 "kind": r.get::<String,_>("kind"), "branch_id": branch, "branch_name": r.get::<String,_>("branch_name"),
                 "author": UserRef::from_row(r, "u_"), "current": current,
+                "path": r.get::<String,_>("path"), "moved_from": r.get::<Option<String>,_>("moved_from"), "moved_to": r.get::<Option<String>,_>("moved_to"),
             })
         })
         .collect();
@@ -256,10 +270,12 @@ pub async fn restore_version(State(s): State<AppState>, user: CurrentUser, Path(
     if branch.protected && acc.level < Level::Admin {
         return Err(ApiError::forbidden(format!("{} is protected: work arrives by merging a branch into it.", branch.name)));
     }
+    // A version from before the file moved here was published under its old path.
+    let was = crate::moves::path_at(&mut tx, p, &path, body.change).await?.unwrap_or_else(|| path.clone());
     let old = sqlx::query("SELECT op, file_hash, manifest_hash, size FROM change_files WHERE project_id = $1 AND change_number = $2 AND path = $3")
         .bind(p)
         .bind(body.change)
-        .bind(&path)
+        .bind(&was)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| ApiError::not_found(&format!("A version of {path} in change {}", body.change)))?;
@@ -327,13 +343,18 @@ pub struct DownloadQuery {
 pub async fn download(State(s): State<AppState>, user: CurrentUser, Path(p): Path<Uuid>, Query(q): Query<DownloadQuery>) -> ApiResult<Response> {
     let acc = access::project(&s, &user, p, Level::Read).await?;
     let r = match q.change {
-        Some(n) => sqlx::query("SELECT m.chunks FROM change_files cf JOIN manifests m ON m.hash = cf.manifest_hash WHERE cf.project_id = $1 AND cf.change_number = $2 AND cf.path = $3")
+        Some(n) => {
+            let mut conn = s.db.acquire().await?;
+            let was = crate::moves::path_at(&mut conn, p, &q.path, n).await?.unwrap_or_else(|| q.path.clone());
+            drop(conn);
+            sqlx::query("SELECT m.chunks FROM change_files cf JOIN manifests m ON m.hash = cf.manifest_hash WHERE cf.project_id = $1 AND cf.change_number = $2 AND cf.path = $3")
             .bind(p)
             .bind(n)
-            .bind(&q.path)
+            .bind(was)
             .fetch_optional(&s.db)
             .await?
-            .ok_or_else(|| ApiError::not_found(&format!("That file in change {n}")))?,
+            .ok_or_else(|| ApiError::not_found(&format!("That file in change {n}")))?
+        }
         None => sqlx::query("SELECT m.chunks FROM tree_entries t JOIN branches b ON b.id = t.branch_id AND b.project_id = $3 JOIN manifests m ON m.hash = t.manifest_hash WHERE t.branch_id = $1 AND t.path = $2")
             .bind(q.branch)
             .bind(&q.path)

@@ -423,6 +423,13 @@ pub async fn refresh(s: &AppState, view: Uuid, cause: Cause) -> ApiResult<Option
         record_change_file(&mut tx, view, n, path, op, e).await?;
         total += e.size;
     }
+    // Files moved in a source move in the view too, so their history follows.
+    let touches: Vec<crate::moves::Touch> = changes
+        .iter()
+        .map(|(path, e, _, _)| crate::moves::Touch { path, before: current.get(path).and_then(|c| c.file_hash.as_deref()), after: e.file_hash.as_deref(), size: e.size })
+        .collect();
+    let moves = crate::moves::pair(&touches);
+    crate::moves::record(&mut tx, view, n, &moves).await?;
     let message = if cause.message.is_empty() { "Brought up to date with its sources".to_string() } else { cause.message.clone() };
     sqlx::query("INSERT INTO changes (project_id, number, branch_id, author_id, message, kind, file_count, size) VALUES ($1,$2,$3,$4,$5,'publish',$6,$7)")
         .bind(view)

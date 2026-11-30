@@ -122,6 +122,12 @@ pub struct FileVersion {
     pub author: Option<UserRef>,
     /// The version the branch has now.
     pub current: bool,
+    /// The path it had in that change, when the file has since moved or been renamed.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Set on the change that moved it here: where it came from.
+    #[serde(default)]
+    pub moved_from: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

@@ -270,6 +270,7 @@ pub async fn update_from_parent(
     let content_changes = acts.iter().filter(|a| !matches!(a, Act::SetBase(..))).count();
     let number = if content_changes > 0 { Some(take_change_number(db, child.project_id).await?) } else { None };
     let mut total = 0i64;
+    let mut touched: Vec<(String, Option<String>, Option<String>, i64)> = Vec::new();
     for act in &acts {
         match act {
             Act::SetBase(path, base) => {
@@ -292,11 +293,13 @@ pub async fn update_from_parent(
                 upsert_entry(db, child.id, path, new, n, Some(base)).await?;
                 let op = op_for(&old, new);
                 record_change_file(db, child.project_id, n, path, op, new).await?;
+                touched.push((path.clone(), old.file_hash.clone(), new.file_hash.clone(), new.size));
                 total += new.size;
             }
         }
     }
     if let Some(n) = number {
+        record_moves(db, child.project_id, child.id, n, &touched).await?;
         let parent_name: String = sqlx::query_scalar("SELECT name FROM branches WHERE id = $1").bind(parent_id).fetch_one(&mut *db).await?;
         sqlx::query("INSERT INTO changes (project_id, number, branch_id, author_id, message, kind, file_count, size) VALUES ($1,$2,$3,$4,$5,'update',$6,$7)")
             .bind(child.project_id)
@@ -336,8 +339,10 @@ pub async fn merge_into_parent(db: &mut PgConnection, child: &BranchRow, message
     to_merge.sort_by(|a, b| a.0.cmp(&b.0));
     let n = take_change_number(db, child.project_id).await?;
     let mut total = 0i64;
+    let mut touched: Vec<(String, Option<String>, Option<String>, i64)> = Vec::new();
     for (path, c) in &to_merge {
         let old = parent.get(path).map(|(p, _)| p.clone()).unwrap_or_default();
+        touched.push((path.clone(), old.file_hash.clone(), c.file_hash.clone(), c.size));
         upsert_entry(db, parent_id, path, c, n, None).await?;
         sqlx::query("UPDATE tree_entries SET base_file_hash = file_hash, base_manifest_hash = manifest_hash, base_size = size WHERE branch_id = $1 AND path = $2")
             .bind(child.id)
@@ -347,6 +352,7 @@ pub async fn merge_into_parent(db: &mut PgConnection, child: &BranchRow, message
         record_change_file(db, child.project_id, n, path, op_for(&old, c), c).await?;
         total += c.size;
     }
+    record_moves(db, child.project_id, parent_id, n, &touched).await?;
     let merged_from: Vec<i32> = sqlx::query_scalar("SELECT number FROM changes WHERE branch_id = $1 AND number > $2 ORDER BY number")
         .bind(child.id)
         .bind(child.last_merged_change)
@@ -366,6 +372,16 @@ pub async fn merge_into_parent(db: &mut PgConnection, child: &BranchRow, message
     sqlx::query("UPDATE branches SET head_change = $2 WHERE id = $1").bind(parent_id).bind(n).execute(&mut *db).await?;
     sqlx::query("UPDATE branches SET last_merged_change = $2 WHERE id = $1").bind(child.id).bind(n).execute(&mut *db).await?;
     Ok(n)
+}
+
+/// Record the moves among a merge's or update's paths. Tags were moved when the move was
+/// published; this fills in new paths without tags and clears old paths nothing uses now.
+pub async fn record_moves(db: &mut PgConnection, project: Uuid, branch: Uuid, change: i32, touched: &[(String, Option<String>, Option<String>, i64)]) -> ApiResult<()> {
+    let touches: Vec<crate::moves::Touch> = touched.iter().map(|(p, b, a, s)| crate::moves::Touch { path: p, before: b.as_deref(), after: a.as_deref(), size: *s }).collect();
+    let moves = crate::moves::pair(&touches);
+    crate::moves::record(db, project, change, &moves).await?;
+    crate::moves::carry_tags(db, project, branch, &moves, false).await?;
+    Ok(())
 }
 
 fn op_for(old: &Entry, new: &Entry) -> &'static str {

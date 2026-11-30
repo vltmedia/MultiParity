@@ -175,6 +175,14 @@ pub async fn publish(State(s): State<AppState>, user: CurrentUser, Path((p, b)):
         record_change_file(&mut tx, p, n, path, op, e).await?;
         total += e.size;
     }
+    // A deleted path and an added one with the same content: the file moved.
+    let touches: Vec<crate::moves::Touch> = entries
+        .iter()
+        .map(|(path, e)| crate::moves::Touch { path, before: current.get(path).and_then(|h| h.as_deref()), after: e.file_hash.as_deref(), size: e.size })
+        .collect();
+    let moves = crate::moves::pair(&touches);
+    crate::moves::record(&mut tx, p, n, &moves).await?;
+    crate::moves::carry_tags(&mut tx, p, b, &moves, true).await?;
     sqlx::query("INSERT INTO changes (project_id, number, branch_id, author_id, message, kind, file_count, size) VALUES ($1,$2,$3,$4,$5,'publish',$6,$7)")
         .bind(p)
         .bind(n)
@@ -194,7 +202,7 @@ pub async fn publish(State(s): State<AppState>, user: CurrentUser, Path((p, b)):
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
-    let ev = events::record(&mut *tx, Some(acc.org_id), Some(p), Some(user.id), "change.published", json!({ "number": n, "branch_id": b, "message": message, "files": entries.len() })).await?;
+    let ev = events::record(&mut *tx, Some(acc.org_id), Some(p), Some(user.id), "change.published", json!({ "number": n, "branch_id": b, "message": message, "files": entries.len(), "moved": moves.len() })).await?;
     tx.commit().await?;
     events::publish_saved(&s.db, &s.events, ev).await;
     Ok(Json(json!({ "change": load_change(&s.db, p, n).await? })))

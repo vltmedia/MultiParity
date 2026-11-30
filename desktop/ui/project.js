@@ -213,6 +213,7 @@ async function nudge(f) {
 
 function historyHtml() {
   if (!proj.history) return `<div class="empty">${proj.loading ? "Loading history…" : ""}</div>`;
+  const dirOf = (p) => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
   if (!proj.history.length) return `<div class="empty"><b>Nothing published on ${esc(work.ws.branch_name)} yet.</b>Publish your first files from Your work.</div>`;
   return `<ul class="hist">${proj.history.map((c) => {
     const d = proj.open[c.number];
@@ -221,8 +222,10 @@ function historyHtml() {
         <span class="num">${c.number}</span>
         <span class="what"><strong>${esc(c.message)}</strong><small>${esc((c.author && c.author.name) || "Someone")} · ${esc(ago(c.created_at))} · ${plural(c.file_count, "file")}, ${human(c.size)}${c.kind !== "publish" ? ` · ${c.kind === "merge" ? "merge" : "update from parent"}` : ""}</small></span>
       </button>
-      ${d ? `<ul class="hfiles">${(d.files || []).map((f) => `<li><span class="tag ${f.op === "add" ? "new" : f.op === "delete" ? "deleted" : "edited"}">${f.op === "add" ? "Added" : f.op === "delete" ? "Deleted" : "Edited"}</span>
-        <span class="hpath">${esc(f.path)}</span><span class="meta">${f.op === "delete" ? "" : human(f.size)}</span>
+      ${d ? `<ul class="hfiles">${(d.files || []).filter((f) => !f.moved_to).map((f) => `<li>${f.moved_from
+        ? `<span class="tag edited">${dirOf(f.moved_from) === dirOf(f.path) ? "Renamed" : "Moved"}</span>`
+        : `<span class="tag ${f.op === "add" ? "new" : f.op === "delete" ? "deleted" : "edited"}">${f.op === "add" ? "Added" : f.op === "delete" ? "Deleted" : "Edited"}</span>`}
+        <span class="hpath">${esc(f.path)}${f.moved_from ? `<small> from ${esc(f.moved_from)}</small>` : ""}</span><span class="meta">${f.op === "delete" ? "" : human(f.size)}</span>
         ${f.op === "delete" ? "<span></span>" : `<button class="link" data-p="versions" data-path="${esc(f.path)}">Older versions</button>`}</li>`).join("")}</ul>` : ""}
     </li>`;
   }).join("")}</ul>

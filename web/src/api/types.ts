@@ -200,7 +200,16 @@ export type Change = {
   merged_from?: number[];
 };
 
-export type ChangeFile = { path: string; op: 'add' | 'edit' | 'delete'; size: number; file_hash?: string | null };
+export type ChangeFile = {
+  path: string;
+  op: 'add' | 'edit' | 'delete';
+  size: number;
+  file_hash?: string | null;
+  /** Set when this change moved or renamed the file: where it came from (on the added path). */
+  moved_from?: string | null;
+  /** And where it went (on the deleted path). */
+  moved_to?: string | null;
+};
 
 export type ChangeDetail = Change & { files: ChangeFile[] };
 
@@ -237,6 +246,10 @@ export type FileVersion = {
   author: UserRef | null;
   /** The version the branch has now. */
   current: boolean;
+  /** The path it had in that change: earlier names and places come before a move. */
+  path?: string;
+  /** Set on the change that moved it here. */
+  moved_from?: string | null;
 };
 
 // ---------- Claims ----------

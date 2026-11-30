@@ -71,7 +71,7 @@ const LABEL_ICONS = [
   ["Show older changes", "history"], ["Space used", "hard-drive"],
   ["Export", "archive"], ["Plugins", "puzzle"], ["Look it up", "search"], ["Check for update", "refresh-cw"], ["Install", "download"], ["Update", "download"], ["Select all visible", "check-check"], ["Select all", "check-check"], ["Clear visible", "x"], ["Clear all", "x"], ["Show everything", "eye"],
   ["Projects", "folder-kanban"], ["Accounts", "user-round"], ["Files", "files"], ["History", "history"], ["Branches", "git-branch"], ["Drafts", "file-clock"],
-  ["All", "layers"], ["On this computer", "hard-drive"], ["Not on this computer", "cloud-download"], ["Edited", "pencil-line"], ["Remove from this computer", "trash-2"],
+  ["All", "layers"], ["On this computer", "hard-drive"], ["Not on this computer", "cloud-download"], ["Edited", "pencil-line"], ["Remove from this computer", "trash-2"], ["Refresh", "refresh-cw"], ["Choose folders", "folder-open"],
 ];
 function iconForLabel(text) {
   for (const [label, name] of LABEL_ICONS) {
@@ -734,6 +734,24 @@ $("#filters").addEventListener("click", (e) => {
   renderProjects();
 });
 $("#q").addEventListener("input", (e) => { state.q = e.target.value; renderProjects(); });
+$("#refresh").addEventListener("click", async (e) => {
+  const b = e.currentTarget;
+  if (b.disabled) return;
+  b.disabled = true;
+  b.lastChild.textContent = "Refreshing…";
+  state.statuses = {};
+  state.trees = {};
+  try {
+    await load();
+    // The open project's folders and edits, and every synced folder's counts.
+    const open = state.open && findRow(state.open);
+    if (open && open.ws) loadTree(open.ws);
+    for (const g of state.groups) for (const p of g.projects) for (const w of p.workspaces) loadStatus(w);
+  } finally {
+    b.disabled = false;
+    b.lastChild.textContent = "Refresh";
+  }
+});
 $("#list").addEventListener("click", (e) => {
   const tri = e.target.closest(".tri");
   if (tri) {

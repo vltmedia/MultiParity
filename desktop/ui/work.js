@@ -477,7 +477,7 @@ async function versionsDialog(path) {
     return `<li class="${v.current ? "cur" : ""}">
       ${gone ? `<span class="th none">${icon("trash-2")}</span>` : thumbHtml(work.wsId, path, v.file_hash, { onDisk: false })}
       <div class="when"><strong>Change ${v.change}</strong><small>${esc(ago(v.created_at))}</small></div>
-      <div class="what"><strong>${esc(v.message)}</strong><small>${esc(who)} · ${gone ? "deleted it" : human(v.size)}${elsewhere ? ` · on ${esc(v.branch_name)}` : ""}${v.current ? " · the latest" : ""}</small></div>
+      <div class="what"><strong>${esc(v.message)}</strong><small>${esc(who)} · ${gone ? "deleted it" : v.moved_from ? `moved it from ${esc(v.moved_from)}` : human(v.size)}${v.path && v.path !== path && !v.moved_from ? ` · as ${esc(v.path)}` : ""}${elsewhere ? ` · on ${esc(v.branch_name)}` : ""}${v.current ? " · the latest" : ""}</small></div>
       <div class="acts">${gone ? "" : `
         ${v.current && !edited ? "" : `<button class="btn sm" value="folder:${v.change}" title="Put this version in your folder in place of the file. Publish it to make it the latest for everyone.">Put back</button>`}
         <button class="btn sm" value="copy:${v.change}" title="Save this version beside the file, leaving the file alone.">Save a copy</button>

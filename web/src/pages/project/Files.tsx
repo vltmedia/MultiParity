@@ -495,7 +495,8 @@ function VersionsDialog({ file, edited, onClose, onChanged }: { file: FileEntry;
                 <div className="vwhat">
                   <b>{v.message}</b>
                   <small>
-                    {v.author ? v.author.name : 'Someone'} · {gone ? 'deleted it' : size(v.size)}
+                    {v.author ? v.author.name : 'Someone'} · {gone ? 'deleted it' : v.moved_from ? `moved it from ${v.moved_from}` : size(v.size)}
+                    {v.path && v.path !== file.path && !v.moved_from && ` · as ${v.path}`}
                     {v.branch_id !== branch.id && ` · on ${v.branch_name}`}
                     {v.current && ' · the latest'}
                   </small>

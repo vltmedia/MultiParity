@@ -209,6 +209,13 @@ type MergeReport = { up_to_date: boolean, only_here: number, only_parent: number
 | GET | `/api/projects/{p}/versions` | `path`, `branch` | `{path, versions: FileVersion[]}` newest first, all branches |
 | POST | `/api/projects/{p}/branches/{b}/restore-version` | body `{path, change, message?}` | `{change: Change}`: the old version made the latest as a new change |
 
+Moves and renames: when one change deletes a path and adds another with the same content, the
+server records a move. The change's files carry `moved_from` (on the new path) and `moved_to` (on
+the old one). A file's versions go back through its moves, each with the `path` it had then, and
+`restore-version` and `download?change=` accept the current path for an older version. A file's
+tags go with it, and a folder's tags go with the folder when everything in it moved. On a branch,
+the old path keeps its tags until nothing on any branch is left there.
+
 ```ts
 type FileEntry = { path, size, file_hash, change: number, kind: string,
   claim?: { user: UserRef, since, device? }, tags: TagRef[] }
@@ -412,6 +419,7 @@ web UI origin and from the desktop app. No auth: it is bound to loopback only.
 | POST | `/local/workspaces/{id}/draft` | `{title}` | `Draft` |
 | POST | `/local/workspaces/{id}/drafts/{draft}/restore` | | `{files}`: the draft's files written into the folder (current work checkpointed first) |
 | POST | `/local/workspaces/{id}/branch` | `{branch_id}` | `{branch, downloaded, removed, workspace}`; `409` while there is unpublished work |
+| GET | `/local/remote-folders` | `account_id`, `project_id`, `branch?` | `FolderNode` of a project not synced yet, to choose folders before connecting (pass the unticked ones as `exclude` to `/local/connect`) |
 | GET, POST | `/local/workspaces/{id}/versions` | `path` / `{path, change, to: 'folder'\|'copy'\|'latest'}` | versions, or what was done |
 | GET | `/local/file` | `path` (full path on this computer) | `{synced, workspace_id?, project?, branch?, branch_id?, path?, state?: 'new'\|'edited'\|'unchanged'\|'deleted'\|'ignored', claim?: {user, mine, since}, change?, newer_on_server?, server_change?}`, for plugins |
 | GET | `/local/notifications` | `after?` | `{notifications: Notice[], last}`: newer than `after` (none without it; start from `last`). `Notice = {id, kind: 'newer'\|'nudge', title, body, workspace_id?, project_id?}`. The daemon follows each account's `/api/events` and keeps others' publishes and merges to a branch one of your folders is on, and requests to release your claimed files. |

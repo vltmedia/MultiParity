@@ -3,14 +3,14 @@
 // for a folder with files of its own, publishing them now or later. Uses helpers from app.js.
 "use strict";
 
-const wiz = { g: null, p: null, step: "where", kind: "here", here: "", existing: "", parent: "", name: "", report: null, ws: null, files: [], on: new Set(), message: "", error: "", busy: false };
+const wiz = { g: null, p: null, step: "where", kind: "here", here: "", existing: "", parent: "", name: "", report: null, ws: null, files: [], on: new Set(), message: "", error: "", busy: false, folders: null, exclude: [], fsel: null };
 
 async function syncWizard(g, p) {
   const root = (await invoke("default_root")) || "";
   const sep = root.includes("\\") ? "\\" : "/";
   const parent = root ? [root, folderName(p.project.org.name)].join(sep) : "";
   Object.assign(wiz, {
-    g, p, sep, step: "where", kind: "here", report: null, ws: null, files: [], on: new Set(), message: "", error: "", busy: false,
+    g, p, sep, step: "where", kind: "here", report: null, ws: null, files: [], on: new Set(), message: "", error: "", busy: false, folders: null, exclude: [], fsel: null,
     here: parent ? `${parent}${sep}${folderName(p.project.name)}` : "", existing: "", parent, name: folderName(p.project.name),
   });
   const dlg = $("#dlg"); const body = $("#dlg-body");
@@ -62,6 +62,7 @@ function wizRender() {
           <label class="wz-field"><span>Folder name</span><input id="wz-name" value="${esc(wiz.name)}" ${dis}></label>
           <p class="note">The new folder: <span class="wz-path" id="wz-full">${esc(newFolder())}</span></p>`
       : `<p class="note">The project downloads into this folder. It is made if it is not there yet.</p>${pathRow("wz-path", wiz.here, "Folder")}`}
+      <div class="wz-scope"><div><strong>Folders to download</strong><small id="wz-scope-text">${esc(scopeText())}</small></div><button class="btn" value="folders" ${dis}>Choose folders…</button></div>
       ${err}
       <div class="dlg-acts"><button class="btn" value="back" ${dis}>Back</button>${k === "existing" ? `<button class="btn" value="check" ${dis}>Check the folder</button>` : ""}<button class="btn pri" value="connect" ${dis}>${wiz.busy ? "Syncing…" : k === "existing" ? "Sync this folder" : k === "new" ? "Make the folder and download" : "Download here"}</button></div>`;
   } else if (wiz.step === "ask") {
@@ -161,12 +162,116 @@ $("#dlg-body").addEventListener("click", (e) => {
   syncTicks();
 });
 
+// ------------------------------------------------------------------ choosing folders
+// A window over the wizard listing the project's folders on the server, all ticked. Unticked
+// folders are left out of the download (they can be added later from Projects).
+
+const allFolders = (n, out = []) => { for (const c of n.children) { out.push(c); allFolders(c, out); } return out; };
+const under = (n) => [n.path, ...allFolders(n).map((c) => c.path)];
+
+function folderState(n) {
+  const all = under(n);
+  const on = all.filter((p) => wiz.fsel.has(p)).length;
+  return on === 0 ? "none" : on === all.length ? "all" : "some";
+}
+
+/** What is left out: the highest unticked folders. */
+function excludeFrom(root) {
+  const out = [];
+  (function walk(n) { for (const c of n.children) { const s = folderState(c); if (s === "none") out.push(c.path); else if (s === "some") walk(c); } })(root);
+  return out;
+}
+
+function chosenBytes(root) {
+  let left = 0;
+  (function walk(n) { for (const c of n.children) { const s = folderState(c); if (s === "none") left += c.size; else if (s === "some") walk(c); } })(root);
+  return root.size - left;
+}
+
+function scopeText() {
+  const root = wiz.folders;
+  if (!root || !wiz.exclude.length) return root ? `Every folder, ${human(root.size)}` : "Every folder";
+  const n = allFolders(root).length;
+  return `${plural(n - allFolders(root).filter((f) => wiz.exclude.some((x) => f.path === x || f.path.startsWith(x + "/"))).length, "folder")} of ${n}, ${human(chosenBytes(root))}. Left out: ${wiz.exclude.join(", ")}`;
+}
+
+function folderTreeHtml(n, depth) {
+  return `<ul>${n.children.map((c) => {
+    const inner = c.children.length ? folderTreeHtml(c, depth + 1) : "";
+    const row = `<input type="checkbox" data-fold="${esc(c.path)}" aria-label="Download the ${esc(c.name)} folder">${icon("folder")}<strong>${esc(c.name)}</strong><small>${human(c.size)}</small>`;
+    return c.children.length
+      ? `<li role="treeitem"><details ${depth === 0 && n.children.length < 10 ? "open" : ""}><summary>${row}</summary>${inner}</details></li>`
+      : `<li role="treeitem" class="wz-file wz-leaf"><label>${row}</label></li>`;
+  }).join("")}</ul>`;
+}
+
+function syncFolderTicks(body) {
+  body.querySelectorAll("input[data-fold]").forEach((cb) => {
+    const node = wiz.fnodes.get(cb.dataset.fold);
+    const s = folderState(node);
+    cb.checked = s === "all";
+    cb.indeterminate = s === "some";
+  });
+  const root = wiz.folders;
+  const n = allFolders(root).filter((f) => wiz.fsel.has(f.path)).length;
+  $("#f-count", body).textContent = `${n} of ${allFolders(root).length} folders ticked, ${human(chosenBytes(root))} to download`;
+}
+
+async function foldersDialog() {
+  const dlg = $("#dlg2"); const body = $("#dlg2-body");
+  body.innerHTML = `<h2 id="dlg2-h">Choose folders</h2><p class="note">Loading ${esc(wiz.p.project.name)}'s folders…</p>`;
+  dlg.showModal();
+  if (!wiz.folders) {
+    try { wiz.folders = await api(`/remote-folders?account_id=${encodeURIComponent(wiz.g.account.id)}&project_id=${encodeURIComponent(wiz.p.project.id)}`); }
+    catch (e) { body.innerHTML = `<h2 id="dlg2-h">Choose folders</h2><p class="err" role="alert">${esc(e.message)}</p><div class="dlg-acts"><button class="btn pri" value="cancel">Close</button></div>`; return; }
+  }
+  const root = wiz.folders;
+  wiz.fnodes = new Map(allFolders(root).map((f) => [f.path, f]));
+  // Ticked: everything not left out before.
+  wiz.fsel = new Set([...wiz.fnodes.keys()].filter((p) => !wiz.exclude.some((x) => p === x || p.startsWith(x + "/"))));
+  if (!wiz.fnodes.size) {
+    body.innerHTML = `<h2 id="dlg2-h">Choose folders</h2><p class="note">${esc(wiz.p.project.name)} has no folders, only files at the top, so everything is downloaded.</p><div class="dlg-acts"><button class="btn pri" value="cancel">Close</button></div>`;
+    return;
+  }
+  body.innerHTML = `<h2 id="dlg2-h">Choose folders</h2>
+    <p class="note">Untick the folders you don't need on this computer. They stay on the server, and you can add them later from Projects. Files at the top of the project always come along.</p>
+    <div class="wsel wz-sel"><span id="f-count"></span><button type="button" class="link" data-f2="all">Select all</button><button type="button" class="link" data-f2="none">Clear all</button></div>
+    <div class="wz-tree" role="tree" aria-label="Folders">${folderTreeHtml(root, 0)}</div>
+    <div class="dlg-acts"><button class="btn" value="cancel">Cancel</button><button class="btn pri" value="done">Use these folders</button></div>`;
+  syncFolderTicks(body);
+  body.onchange = (e) => {
+    const p = e.target.dataset.fold;
+    if (p === undefined) return;
+    const node = wiz.fnodes.get(p);
+    const turnOn = folderState(node) !== "all";
+    for (const x of under(node)) turnOn ? wiz.fsel.add(x) : wiz.fsel.delete(x);
+    // Ticking a folder inside an unticked one brings its parents, so the path down to it is kept.
+    if (turnOn) { let q = p; while (q.includes("/")) { q = q.slice(0, q.lastIndexOf("/")); wiz.fsel.add(q); } }
+    syncFolderTicks(body);
+  };
+  body.onclick = (e) => {
+    const b = e.target.closest("[data-f2]");
+    if (!b) return;
+    wiz.fsel = b.dataset.f2 === "all" ? new Set(wiz.fnodes.keys()) : new Set();
+    syncFolderTicks(body);
+  };
+  body.onsubmit = (e) => {
+    const btn = e.submitter;
+    if (!btn || btn.value !== "done") return;
+    wiz.exclude = excludeFrom(root);
+    wiz.report = null;
+    const t = $("#wz-scope-text");
+    if (t) t.textContent = scopeText();
+  };
+}
+
 // ------------------------------------------------------------------ steps
 
 async function wizAct(what) {
   wiz.error = "";
   const { g, p } = wiz;
   if (what === "next") { wiz.step = "folder"; wiz.report = null; return wizRender(); }
+  if (what === "folders") return foldersDialog();
   if (what === "back") { wiz.step = "where"; return wizRender(); }
   if (what.startsWith("pick:")) {
     const id = what.slice(5);
@@ -178,7 +283,7 @@ async function wizAct(what) {
   if (what === "check" || what === "connect") {
     const folder = wizFolder();
     if (!folder) { wiz.error = "Choose a folder first."; return wizRender(); }
-    const payload = (dry) => JSON.stringify({ account_id: g.account.id, project_id: p.project.id, folder, dry_run: dry });
+    const payload = (dry) => JSON.stringify({ account_id: g.account.id, project_id: p.project.id, folder, dry_run: dry, exclude: wiz.exclude });
     wiz.busy = what === "connect";
     wizRender();
     try {

@@ -19,7 +19,8 @@ export default function ChangeDetail() {
 
   const files = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return (c.data?.files || []).filter((f) => !t || f.path.toLowerCase().includes(t)).sort((a, b) => a.path.localeCompare(b.path));
+    // A move is one row, on its new path; its old path's deletion is part of it.
+    return (c.data?.files || []).filter((f) => !f.moved_to && (!t || f.path.toLowerCase().includes(t) || (f.moved_from || '').toLowerCase().includes(t))).sort((a, b) => a.path.localeCompare(b.path));
   }, [c.data, q]);
 
   if (!Number.isFinite(n)) return <div className="view"><Empty title="That is not a change number" /></div>;
@@ -27,8 +28,8 @@ export default function ChangeDetail() {
   if (c.error !== undefined) return <div className="view" style={{ paddingTop: 28 }}><ErrorNote error={c.error} doing={`open change ${n}`} retry={c.reload} /></div>;
   const ch = c.data!;
   const br = branches.find((b) => b.id === ch.branch_id);
-  const counts = { add: 0, edit: 0, delete: 0 } as Record<string, number>;
-  ch.files.forEach((f) => (counts[f.op] += 1));
+  const counts = { add: 0, edit: 0, delete: 0, move: 0 } as Record<string, number>;
+  ch.files.forEach((f) => { if (!f.moved_to) counts[f.moved_from ? 'move' : f.op] += 1; });
   const haveIt = ws && ws.branch_id === ch.branch_id ? ch.number <= ws.synced_change : undefined;
 
   return (
@@ -60,7 +61,7 @@ export default function ChangeDetail() {
             <input className="input sm" type="search" placeholder="Find a file in this change" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
           <span className="fine">
-            {[counts.add && `${counts.add} added`, counts.edit && `${counts.edit} edited`, counts.delete && `${counts.delete} deleted`].filter(Boolean).join(', ')}
+            {[counts.add && `${counts.add} added`, counts.edit && `${counts.edit} edited`, counts.move && `${counts.move} moved or renamed`, counts.delete && `${counts.delete} deleted`].filter(Boolean).join(', ')}
           </span>
         </div>
         {!files.length && <Empty title={q ? 'No files match' : 'No files listed'} />}
@@ -82,7 +83,11 @@ export default function ChangeDetail() {
                   <td className="mute">
                     {dirName(f.path) ? <Link className="rowlink" to={href('files', { prefix: dirName(f.path) })}>{dirName(f.path)}</Link> : 'Top folder'}
                   </td>
-                  <td><span className={`op ${f.op}`}>{OP[f.op]}</span></td>
+                  <td>
+                    {f.moved_from
+                      ? <><span className="op move">{dirName(f.moved_from) === dirName(f.path) ? 'Renamed' : 'Moved'}</span> <span className="fine">from {f.moved_from}</span></>
+                      : <span className={`op ${f.op}`}>{OP[f.op]}</span>}
+                  </td>
                   <td className="r">{f.op === 'delete' ? '' : size(f.size)}</td>
                   <td className="r">
                     {f.op !== 'delete' && (

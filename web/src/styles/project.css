@@ -132,6 +132,7 @@ a.chg:hover { border-color: var(--ink); }
 .op.add { color: var(--new); border-color: var(--new); }
 .op.edit { color: var(--ink); }
 .op.delete { color: var(--bad); border-color: var(--bad); }
+.op.move { color: var(--acc); border-color: var(--acc); }
 
 @media (max-width: 1500px) { .kindcol { display: none; } }
 @media (max-width: 1180px) {

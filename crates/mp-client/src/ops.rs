@@ -863,6 +863,18 @@ pub struct FolderNode {
 }
 
 pub fn folder_tree(ws: &Workspace) -> FolderNode {
+    folder_tree_of(&ws.config.project_name, ws.remote.files.iter().map(|(p, r)| (p.as_str(), r.size, ws.index.files.contains_key(p), ws.in_scope(p))))
+}
+
+/// The folders of a project not synced here yet, from its branch's files, to choose which to
+/// bring to this computer before the first download. Everything counts as included.
+pub async fn remote_folder_tree(api: &Api, project: &crate::types::ProjectSummary, branch: &str) -> Result<FolderNode> {
+    let tree = api.tree(&project.id, branch, 0).await?;
+    Ok(folder_tree_of(&project.name, tree.entries.iter().filter(|e| e.file_hash.is_some()).map(|e| (e.path.as_str(), e.size.max(0) as u64, false, true))))
+}
+
+/// Folders with sizes from files: `(path, size, on this computer, included)`.
+pub fn folder_tree_of<'a>(name: &str, files: impl Iterator<Item = (&'a str, u64, bool, bool)>) -> FolderNode {
     #[derive(Default)]
     struct Acc {
         size: u64,
@@ -872,17 +884,15 @@ pub fn folder_tree(ws: &Workspace) -> FolderNode {
         children: BTreeMap<String, Acc>,
     }
     let mut root = Acc::default();
-    for (path, r) in &ws.remote.files {
-        let on = ws.index.files.contains_key(path);
-        let inc = ws.in_scope(path);
+    for (path, size, on, inc) in files {
         let parts: Vec<&str> = path.split('/').collect();
         let mut node = &mut root;
         for (i, part) in parts.iter().enumerate() {
-            node.size += r.size;
+            node.size += size;
             node.files += 1;
             node.files_in += usize::from(inc);
             if on {
-                node.local += r.size;
+                node.local += size;
             }
             if i + 1 == parts.len() {
                 break;
@@ -900,7 +910,7 @@ pub fn folder_tree(ws: &Workspace) -> FolderNode {
             children: a.children.iter().map(|(n, c)| build(n, &if path.is_empty() { n.clone() } else { format!("{path}/{n}") }, c)).collect(),
         }
     }
-    build(&ws.config.project_name, "", &root)
+    build(name, "", &root)
 }
 
 // ---------------------------------------------------------------------------------------------
